@@ -36,6 +36,10 @@ export const STUDIO_DEFAULTS = {
 // than committing the real key here.
 export const STUDIO_ADMIN_KEY = process.env.REACT_APP_STUDIO_ADMIN_KEY || "";
 
+// Room secret for rtp_forward: required when the VideoRoom room has a "secret"
+// (gxy rooms do). REACT_APP_STUDIO_ROOM_SECRET, falls back to REACT_APP_SECRET.
+export const STUDIO_ROOM_SECRET = process.env.REACT_APP_STUDIO_ROOM_SECRET || process.env.REACT_APP_SECRET || "";
+
 // str host of an event; events saved before str_host existed use the default.
 export const strHost = (event) => event?.studio?.str_host || STUDIO_DEFAULTS.studio.str_host;
 

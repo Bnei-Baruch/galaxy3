@@ -10,7 +10,7 @@
 // Needs event.studio.str_host (IP of the str). STUDIO_ADMIN_KEY is sent only
 // when set: it is required when the VideoRoom has lock_rtp_forward = true.
 import log from "loglevel";
-import {mountpointPorts, STUDIO_ADMIN_KEY, strHost} from "./studio";
+import {mountpointPorts, STUDIO_ADMIN_KEY, STUDIO_ROOM_SECRET, strHost} from "./studio";
 
 const RETRY_MS = 2000;
 const MAX_ATTEMPTS = 15;
@@ -35,8 +35,13 @@ const publisherStreams = (plugin, ports) => {
   return streams;
 };
 
-// admin_key is added only when configured (lock_rtp_forward = false needs none).
-const withKey = (body) => (STUDIO_ADMIN_KEY ? {...body, admin_key: STUDIO_ADMIN_KEY} : body);
+// admin_key and the room secret are added only when configured
+// (lock_rtp_forward = false / a room without secret need none).
+const withKey = (body) => ({
+  ...body,
+  ...(STUDIO_ADMIN_KEY ? {admin_key: STUDIO_ADMIN_KEY} : {}),
+  ...(STUDIO_ROOM_SECRET ? {secret: STUDIO_ROOM_SECRET} : {}),
+});
 
 const request = (plugin, body) =>
   plugin.transaction("message", {body}, "success").then((res) => {

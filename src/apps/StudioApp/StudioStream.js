@@ -13,10 +13,26 @@ import {JanusMqtt} from "../../lib/janus-mqtt";
 import {StreamingPlugin} from "../../lib/streaming-plugin";
 
 const RETRY_MS = 5000;
+// No track this long after "watch" → log and retry (mountpoint missing, no SDP...).
+const TRACK_TIMEOUT_MS = 10000;
 
 // StreamingPlugin resolves watch() with the first track only. Studio mountpoints
 // carry audio + video, so collect every track into one MediaStream.
 class StudioStreamingPlugin extends StreamingPlugin {
+  // The base watch() resolves on any "event", also on an error event ("No such
+  // mountpoint", ...), and then waits for a track forever. Turn errors into
+  // rejections so the slot logs them and retries.
+  transaction(message, fields, replyType) {
+    return super.transaction(message, fields, replyType).then((res) => {
+      const d = res && res.data;
+      if (d && (d.error_code || d.error)) {
+        log.error("[studio] janus streaming error:", fields?.body?.request, d.error_code, d.error);
+        throw new Error(`${d.error_code}: ${d.error}`);
+      }
+      return res;
+    });
+  }
+
   initPcEvents(resolve) {
     super.initPcEvents(resolve);
     let resolved = false;
@@ -89,10 +105,18 @@ export default class StudioStream {
       this.restart();
     };
     this.janus = janus;
+    // JanusMqtt sends "create" only after the retained janus/<str>/status
+    // {online: true}; without it init() hangs silently.
+    const noStatus = setTimeout(() => {
+      if (this.janus === janus && !janus.isConnected)
+        log.warn(`[studio] no online status from ${this.srv} (janus/${this.srv}/status) after 10s`);
+    }, 10000);
     janus
       .init()
       .then(() => {
+        clearTimeout(noStatus);
         if (this.janus !== janus) return;
+        log.info("[studio] str session ready:", this.srv, "slots:", this.slots.map((s) => s + "=" + this.mountpoints[s]).join(" "));
         this.slots.forEach((slot) => this.watchSlot(slot));
       })
       .catch((err) => {
@@ -114,14 +138,23 @@ export default class StudioStream {
 
   watchSlot(slot) {
     const id = Number(this.mountpoints[slot]);
-    if (!id || !this.janus) return;
+    if (!id || !this.janus) {
+      log.warn("[studio] skip slot (no mountpoint id or session):", slot, this.mountpoints[slot]);
+      return;
+    }
+    log.info("[studio] watch", slot, "mountpoint", id, "on", this.srv);
     const plugin = new StudioStreamingPlugin();
     plugin.onTracks = (stream) => this.onStream(slot, stream);
     plugin.onStatus = () => this.retrySlot(slot);
     this.plugins[slot] = plugin;
     this.janus
       .attach(plugin)
-      .then(() => plugin.watch(id))
+      .then(() => {
+        const timeout = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error(`no track in ${TRACK_TIMEOUT_MS / 1000}s`)), TRACK_TIMEOUT_MS)
+        );
+        return Promise.race([plugin.watch(id), timeout]);
+      })
       .then(() => log.info("[studio] watching", slot, id))
       .catch((err) => {
         log.warn("[studio] watch failed:", slot, id, err && err.message);

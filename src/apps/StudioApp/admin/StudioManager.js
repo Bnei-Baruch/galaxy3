@@ -1,26 +1,23 @@
-// Studio tab of the admin: events (create / edit / activate), questions from the
-// event rooms, guest on air, layout. All state lives in retained MQTT (studio.js).
+// Events tab of the studio admin: create / edit / activate events.
+// The live part (people, queue, guest on air, layout) is in StudioOnAir.
+// All state lives in retained MQTT (studio.js).
 import React, {Component} from "react";
-import {Button, Divider, Dropdown, Form, Grid, Header, Icon, Label, List, Message, Segment, Table} from "semantic-ui-react";
+import {Button, Dropdown, Form, Grid, Header, Label, List, Message, Segment} from "semantic-ui-react";
 import log from "loglevel";
 import api from "../../../shared/Api";
-import mqtt from "../../../shared/mqtt";
 import {
   busyRooms,
   deleteEvent,
   mountpointPorts,
-  LAYOUTS,
   newEventId,
   publishEvent,
-  publishGuest,
   publishLayout,
   StudioStore,
   STUDIO_DEFAULTS,
 } from "../studio";
+import {roomUsers, takeOffAir} from "./onair";
 
-const LAYOUT_LABELS = {hosts: "Ведущие", screen_hosts: "Экран + ведущие", screen: "Только экран"};
 const MOUNTPOINTS = ["host1", "host2", "screen", "guest", "quad"];
-const POLL_MS = 5000;
 
 const emptyEvent = () => ({
   id: newEventId(),
@@ -38,19 +35,15 @@ class StudioManager extends Component {
     selectedId: null,
     draft: null, // event being edited (not yet published)
     rooms: [], // all rooms: {room, description, janus}
-    activeRooms: [], // rooms with users: {room, description, janus, users: [...]}
   };
 
   componentDidMount() {
     this.store = new StudioStore((events) => this.setState({events}));
     this.store.start();
     this.fetchRooms();
-    this.fetchActiveRooms();
-    this.timer = setInterval(this.fetchActiveRooms, POLL_MS);
   }
 
   componentWillUnmount() {
-    clearInterval(this.timer);
     if (this.store) this.store.stop();
   }
 
@@ -63,13 +56,6 @@ class StudioManager extends Component {
         this.setState({rooms});
       })
       .catch((err) => log.error("[studio-admin] fetch rooms failed:", err));
-  };
-
-  fetchActiveRooms = () => {
-    api
-      .fetchActiveRooms()
-      .then((activeRooms) => this.setState({activeRooms: activeRooms || []}))
-      .catch((err) => log.error("[studio-admin] fetch active rooms failed:", err));
   };
 
   selected = () => this.state.events[this.state.selectedId] || null;
@@ -126,49 +112,14 @@ class StudioManager extends Component {
     const name = event.name;
     if (!window.confirm(active ? `Активировать "${name}"? Комнаты переключатся на студию.` : `Остановить "${name}"? Комнаты вернутся на обычную трансляцию.`)) return;
     if (!active) {
-      this.takeOffAir(event);
+      // Fresh users to clear the guest's question flag.
+      api
+        .fetchActiveRooms()
+        .then((rooms) => takeOffAir(event, roomUsers(rooms)))
+        .catch(() => takeOffAir(event, []));
       publishLayout(event.id, "hosts");
     }
     publishEvent({...this.toDraft(event), active});
-  };
-
-  // ---- Guest / questions ------------------------------------------------------
-
-  eventRooms = (event) => {
-    const ids = new Set((event?.rooms || []).map(Number));
-    return this.state.activeRooms.filter((r) => ids.has(Number(r.room)));
-  };
-
-  findUser = (id) => {
-    for (const r of this.state.activeRooms) {
-      const u = (r.users || []).find((x) => x.id === id);
-      if (u) return {user: u, room: r};
-    }
-    return null;
-  };
-
-  putOnAir = (event, user, room) => {
-    if (event.guest && event.guest.id !== user.id) this.takeOffAir(event);
-    publishGuest(event.id, {
-      id: user.id,
-      display: userName(user),
-      room: room.room,
-      janus: room.janus,
-      rfid: user.rfid,
-    });
-  };
-
-  // Clears the guest and the question flag of the user that was on air.
-  takeOffAir = (event) => {
-    const guest = event.guest;
-    if (!guest) return;
-    publishGuest(event.id, null);
-    const found = this.findUser(guest.id);
-    if (found && found.user.question) {
-      const {user, room} = found;
-      const cmd = {type: "client-question", room: room.room, id: user.id, user: {camera: user.camera, question: user.question, rfid: user.rfid}};
-      mqtt.send(JSON.stringify(cmd), false, "galaxy/room/" + room.room);
-    }
   };
 
   // ---- Render -----------------------------------------------------------------
@@ -305,81 +256,14 @@ class StudioManager extends Component {
     );
   }
 
-  renderLive() {
-    const event = this.selected();
-    if (!event) return null;
-    const rooms = this.eventRooms(event);
-    const questions = [];
-    rooms.forEach((r) => (r.users || []).filter((u) => u.question).forEach((u) => questions.push({user: u, room: r})));
-
-    return (
-      <Segment>
-        <Header as="h4">
-          Эфир {event.active ? <Label color="red">ACTIVE</Label> : <Label>не активно</Label>}
-        </Header>
-
-        <Button.Group fluid size="small">
-          {LAYOUTS.map((l) => (
-            <Button key={l} color={event.layout === l ? "blue" : undefined} onClick={() => publishLayout(event.id, l)}>
-              {LAYOUT_LABELS[l]}
-            </Button>
-          ))}
-        </Button.Group>
-
-        <Divider />
-        <Header as="h5">Гость</Header>
-        {event.guest ? (
-          <Segment color="red">
-            <Icon name="microphone" color="red" /> <b>{event.guest.display}</b> · {this.roomName(event.guest.room)}
-            <Button size="mini" negative floated="right" onClick={() => this.takeOffAir(event)}>
-              Снять
-            </Button>
-          </Segment>
-        ) : (
-          <Message size="tiny" content="Никого в эфире" />
-        )}
-
-        <Header as="h5">Вопросы ({questions.length})</Header>
-        <Table compact size="small" selectable>
-          <Table.Body>
-            {questions.map(({user, room}) => {
-              const onAir = event.guest && event.guest.id === user.id;
-              return (
-                <Table.Row key={user.id} positive={onAir}>
-                  <Table.Cell>{userName(user)}</Table.Cell>
-                  <Table.Cell>{room.description}</Table.Cell>
-                  <Table.Cell>{user.camera ? <Icon name="video camera" /> : <Icon name="eye slash" color="grey" title="камера выключена" />}</Table.Cell>
-                  <Table.Cell collapsing>
-                    <Button size="mini" color="green" disabled={onAir || !event.active} onClick={() => this.putOnAir(event, user, room)}>
-                      В эфир
-                    </Button>
-                  </Table.Cell>
-                </Table.Row>
-              );
-            })}
-            {questions.length === 0 && (
-              <Table.Row>
-                <Table.Cell disabled>Нет вопросов</Table.Cell>
-              </Table.Row>
-            )}
-          </Table.Body>
-        </Table>
-        <Message size="tiny" content="Превью человека — во вкладке Rooms." />
-      </Segment>
-    );
-  }
-
   render() {
     return (
       <Grid columns={3} stackable>
-        <Grid.Column width={4}>{this.renderEvents()}</Grid.Column>
-        <Grid.Column width={7}>{this.renderEditor()}</Grid.Column>
-        <Grid.Column width={5}>{this.renderLive()}</Grid.Column>
+        <Grid.Column width={5}>{this.renderEvents()}</Grid.Column>
+        <Grid.Column width={11}>{this.renderEditor()}</Grid.Column>
       </Grid>
     );
   }
 }
-
-const userName = (u) => u.display || u.name || u.username || u.id;
 
 export default StudioManager;

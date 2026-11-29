@@ -1,14 +1,15 @@
 // Admin of the Studio mode (entry "sadmin"): login + two tabs
-//   Studio - events, questions, guest on air, layout (StudioManager)
-//   Rooms  - the regular galaxy rooms view (AdminRootMqtt), used to preview people.
-import React, {Component, Suspense} from "react";
+//   События - create / edit / activate events (StudioManager)
+//   Эфир    - people of the event rooms, preview, air queue, guest on air,
+//             layout; client remote control for root only (StudioOnAir).
+import React, {Component} from "react";
 import {Tab} from "semantic-ui-react";
 import log from "loglevel";
 import {kc} from "../../../components/UserManager";
 import LoginPage from "../../../components/LoginPage";
 import mqtt from "../../../shared/mqtt";
-import AdminRootMqtt from "../../AdminApp/AdminRootMqtt";
 import StudioManager from "./StudioManager";
+import StudioOnAir from "./StudioOnAir";
 
 class StudioAdmin extends Component {
   state = {
@@ -47,23 +48,20 @@ class StudioAdmin extends Component {
     if (!user) return <LoginPage user={user} checkPermission={this.checkPermission} />;
     if (!mqttReady) return <Tab.Pane loading />;
 
-    const loading = <Tab.Pane loading />;
     const panes = [
       {
-        menuItem: {key: "studio", icon: "video camera", content: "Studio"},
+        menuItem: {key: "onair", icon: "microphone", content: "Эфир"},
         render: () => (
           <Tab.Pane attached={false}>
-            <StudioManager user={user} />
+            <StudioOnAir user={user} />
           </Tab.Pane>
         ),
       },
       {
-        menuItem: {key: "rooms", icon: "sitemap", content: "Rooms"},
+        menuItem: {key: "events", icon: "calendar alternate outline", content: "События"},
         render: () => (
           <Tab.Pane attached={false}>
-            <Suspense fallback={loading}>
-              <AdminRootMqtt user={user} />
-            </Suspense>
+            <StudioManager user={user} />
           </Tab.Pane>
         ),
       },

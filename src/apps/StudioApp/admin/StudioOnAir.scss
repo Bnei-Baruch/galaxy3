@@ -1,0 +1,65 @@
+.studio-onair {
+  &__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6em;
+
+    > .button.right.floated,
+    > .ui.button[class*="right floated"] {
+      margin-left: auto;
+    }
+  }
+
+  &__hint {
+    margin-left: 1em;
+    color: grey;
+  }
+
+  &__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4em;
+    align-items: center;
+    margin-bottom: 0.5em;
+
+    .ui.input {
+      flex: 1 1 100%;
+    }
+  }
+
+  &__list,
+  &__queue,
+  &__hands {
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+
+  &__queue,
+  &__hands {
+    max-height: 34vh;
+  }
+
+  &__room {
+    color: grey;
+    font-size: 0.85em;
+  }
+
+  &__preview-title {
+    margin-bottom: 0.5em;
+    min-height: 1.6em;
+  }
+
+  &__video {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+}
