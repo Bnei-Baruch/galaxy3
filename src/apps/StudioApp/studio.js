@@ -112,7 +112,9 @@ export class StudioStore {
 
   start() {
     mqtt.mq.on("MqttStudioEvent", this.onMessage);
-    mqtt.join(STUDIO_SUB);
+    // nl = false: the admin (and StudioClient slot=screen) must also see its own
+    // writes, e.g. a cleared guest; with No Local the state would go stale.
+    mqtt.sub(STUDIO_SUB, 1, false);
   }
 
   stop() {

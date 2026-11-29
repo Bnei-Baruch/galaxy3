@@ -127,11 +127,12 @@ class MqttMsg {
     });
   };
 
-  sub = (topic, qos) => {
+  // nl (No Local, default true): don't receive our own publications.
+  sub = (topic, qos, nl = true) => {
     if (!this.mq) return;
     this._incSubRef(topic);
     log.info("[mqtt] Subscribe to: ", topic);
-    let options = {qos, nl: true};
+    let options = {qos, nl};
     this.mq.subscribe(topic, {...options}, (err) => {
       err && log.error("[mqtt] Error: ", err);
     });
