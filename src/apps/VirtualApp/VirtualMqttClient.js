@@ -1764,7 +1764,7 @@ class VirtualMqttClient extends Component {
   syncStudioForward = () => {
     const {studioEvent, videoroom, myid, room} = this.state;
     if (!this.isStudioGuest(studioEvent) || !videoroom || !myid) return this.studioForwarder.set(null);
-    this.studioForwarder.set({plugin: videoroom, room, feedId: myid, slot: "guest", event: studioEvent});
+    this.studioForwarder.set({plugin: videoroom, room: String(room), feedId: myid, slot: "guest", event: studioEvent});
   };
 
   // Neighbours of the studio guest hear them through the studio broadcast, so the

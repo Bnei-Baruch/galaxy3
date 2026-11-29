@@ -122,7 +122,10 @@ class StudioClient extends Component {
 
   joinStudio = (event) => {
     const {user, slot} = this.state;
-    const {janus: srv, room} = event.studio || {};
+    const srv = event.studio?.janus;
+    // The studio VideoRoom uses string_ids: the room id must be a string
+    // (events saved earlier may still have it as a number).
+    const room = event.studio?.room != null && event.studio.room !== "" ? String(event.studio.room) : null;
     if (!srv || !room) {
       this.setState({error: "У события не заданы studio.janus / studio.room"});
       return;
@@ -239,7 +242,7 @@ class StudioClient extends Component {
   syncForward = () => {
     const {event, publishing, slot} = this.state;
     if (!event || !publishing || !this.publisher || !this.myId) return this.forwarder.set(null);
-    this.forwarder.set({plugin: this.publisher, room: event.studio.room, feedId: this.myId, slot, event});
+    this.forwarder.set({plugin: this.publisher, room: String(event.studio.room), feedId: this.myId, slot, event});
   };
 
   stopCapture = () => {
@@ -287,7 +290,7 @@ class StudioClient extends Component {
       this.subscriber = subscriber;
       this.janus
         .attach(subscriber)
-        .then(() => subscriber.join(subscription, this.state.event.studio.room))
+        .then(() => subscriber.join(subscription, String(this.state.event.studio.room)))
         .catch((err) => log.error("[studio-client] subscribe failed:", err));
     } else {
       this.subscriber.sub(subscription).catch((err) => log.error("[studio-client] sub failed:", err));

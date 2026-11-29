@@ -23,9 +23,10 @@ export const DEFAULT_LAYOUT = "hosts";
 
 // Defaults for a new event in the admin form. Every value can be changed per event.
 // TODO: replace with the real studio gxy/str names and mountpoint ids.
+// room: string, the studio gxy runs VideoRoom with string_ids.
 // str_host: IP/host of the str that the VideoRooms rtp_forward to (see forward.js).
 export const STUDIO_DEFAULTS = {
-  studio: {janus: "gxy1", room: 9999, str: "str1", str_host: ""},
+  studio: {janus: "gxy1", room: "9999", str: "str10", str_host: "51.178.2.193"},
   mountpoints: {host1: 9001, host2: 9002, screen: 9003, guest: 9004, quad: 9005},
 };
 
