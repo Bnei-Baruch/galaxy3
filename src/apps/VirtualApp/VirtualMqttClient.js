@@ -97,6 +97,7 @@ import {CountrySelectionDialog, SKIP_COUNTRY_DIALOG_KEY} from "./components/Coun
 import {REJOIN_ROOM_KEY, SessionEndedDialog} from "./components/SessionEndedDialog";
 import {findEventForRoom, StudioStore} from "../StudioApp/studio";
 import StudioStream from "../StudioApp/StudioStream";
+import {StudioForwarder} from "../StudioApp/forward";
 import StudioBroadcast from "../StudioApp/components/StudioBroadcast";
 
 const sortAndFilterFeeds = (feeds) =>
@@ -216,6 +217,9 @@ class VirtualMqttClient extends Component {
 
     // Studio runtime (not rendered)
     this.studioStore = null;
+    // TEMPORARY: when we are the studio guest, our own room feed is rtp_forwarded
+    // to the event's guest mountpoint from here (StudioApp/forward.js).
+    this.studioForwarder = new StudioForwarder();
     this.studioStream = null;
     this.studioUnmutedMic = false; // we unmuted the mic because we went on air as the studio guest
 
@@ -256,6 +260,7 @@ class VirtualMqttClient extends Component {
   componentWillUnmount() {
     if (this.studioStore) this.studioStore.stop();
     if (this.studioStream) this.studioStream.stop();
+    this.studioForwarder.set(null);
     this.clearHideBarsTimer();
     this.unregisterAutoPip();
     closePipWindow();
@@ -276,6 +281,13 @@ class VirtualMqttClient extends Component {
   componentDidUpdate(prevProps, prevState) {
     if (prevState.room !== this.state.room || prevState.studioEvents !== this.state.studioEvents) {
       this.syncStudio();
+    }
+    if (
+      prevState.studioEvent !== this.state.studioEvent ||
+      prevState.videoroom !== this.state.videoroom ||
+      prevState.myid !== this.state.myid
+    ) {
+      this.syncStudioForward();
     }
     const {videoroom, localVideoTrack, localAudioTrack, user} = this.state;
     if (videoroom !== prevState.videoroom || localVideoTrack !== prevState.localVideoTrack || localAudioTrack !== prevState.localAudioTrack || JSON.stringify(user) !== JSON.stringify(prevState.user)) {
@@ -1745,6 +1757,14 @@ class VirtualMqttClient extends Component {
       this.studioUnmutedMic = false;
       if (!this.state.muted) this.micMute();
     }
+  };
+
+  // Guest on air: forward our current feed (a reconnect gives a new feed id and
+  // a new forward). Off air or out of the event: stop it.
+  syncStudioForward = () => {
+    const {studioEvent, videoroom, myid, room} = this.state;
+    if (!this.isStudioGuest(studioEvent) || !videoroom || !myid) return this.studioForwarder.set(null);
+    this.studioForwarder.set({plugin: videoroom, room, feedId: myid, slot: "guest", event: studioEvent});
   };
 
   // Neighbours of the studio guest hear them through the studio broadcast, so the

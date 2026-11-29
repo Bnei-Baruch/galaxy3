@@ -18,6 +18,7 @@ import {JanusMqtt} from "../../lib/janus-mqtt";
 import {PublisherPlugin} from "../../lib/publisher-plugin";
 import {SubscriberPlugin} from "../../lib/subscriber-plugin";
 import {LAYOUTS, publishLayout, queryParam, StudioStore} from "./studio";
+import {StudioForwarder} from "./forward";
 import StudioStream from "./StudioStream";
 import "./StudioClient.scss";
 
@@ -62,6 +63,9 @@ class StudioClient extends Component {
 
   janus = null;
   publisher = null;
+  myId = null;
+  // TEMPORARY: forwards our own feed to the str mountpoint of our slot (forward.js).
+  forwarder = new StudioForwarder();
   subscriber = null;
   subscribed = new Set(); // feed ids
   capture = null;
@@ -101,7 +105,7 @@ class StudioClient extends Component {
   onEvents = (events) => {
     const event = events[this.state.eventId] || null;
     const prev = this.state.event;
-    this.setState({event});
+    this.setState({event}, this.syncForward);
     if (!event) return;
     if (!this.janus) this.joinStudio(event);
     if (!this.guestStream) {
@@ -151,6 +155,7 @@ class StudioClient extends Component {
       })
       .then((data) => {
         log.info("[studio-client] joined:", data);
+        this.myId = data.id;
         this.setState({joined: true, error: null});
         this.onPublishers(data.publishers || []);
         if (slot !== "screen") this.publishCamera();
@@ -162,6 +167,8 @@ class StudioClient extends Component {
   };
 
   leave = () => {
+    this.forwarder.set(null);
+    this.myId = null;
     this.stopCapture();
     const janus = this.janus;
     this.janus = null;
@@ -221,11 +228,18 @@ class StudioClient extends Component {
     if (!this.publisher) return;
     this.publisher
       .publish(video, audio)
-      .then(() => this.setState({publishing: true, localStream: preview || video}))
+      .then(() => this.setState({publishing: true, localStream: preview || video}, this.syncForward))
       .catch((err) => {
         log.error("[studio-client] publish failed:", err);
         this.setState({error: "Не удалось начать публикацию"});
       });
+  };
+
+  // Forward while we publish; re-forwards when the event's str/mountpoint changes.
+  syncForward = () => {
+    const {event, publishing, slot} = this.state;
+    if (!event || !publishing || !this.publisher || !this.myId) return this.forwarder.set(null);
+    this.forwarder.set({plugin: this.publisher, room: event.studio.room, feedId: this.myId, slot, event});
   };
 
   stopCapture = () => {

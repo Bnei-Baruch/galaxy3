@@ -247,6 +247,7 @@ class StudioManager extends Component {
             <Form.Input label="Студия: gxy" disabled={locked} value={draft.studio.janus} onChange={(e, {value}) => this.setDraft("studio.janus", value)} />
             <Form.Input label="Студия: комната" type="number" disabled={locked} value={draft.studio.room} onChange={(e, {value}) => this.setDraft("studio.room", Number(value))} />
             <Form.Input label="Студия: str" disabled={locked} value={draft.studio.str} onChange={(e, {value}) => this.setDraft("studio.str", value)} />
+            <Form.Input label="Студия: str host (IP для rtp_forward)" disabled={locked} value={draft.studio.str_host || ""} onChange={(e, {value}) => this.setDraft("studio.str_host", value.trim())} />
           </Form.Group>
           <Form.Group widths="equal">
             {MOUNTPOINTS.map((m) => (

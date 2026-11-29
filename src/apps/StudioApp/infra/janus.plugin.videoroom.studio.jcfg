@@ -1,0 +1,45 @@
+# Studio mode: the studio VideoRoom on the studio gxy (Janus 1.x).
+# Add this room to janus.plugin.videoroom.jcfg on the server named in
+# event.studio.janus. The room id must match event.studio.room (STUDIO_DEFAULTS
+# in ../studio.js: janus "gxy1", room 9999).
+#
+# Who is in the room: StudioClient slot=host1, slot=host2 (camera + mic) and
+# slot=screen (shared screen/tab with its audio). Each one subscribes to the
+# others; the backend rtp_forwards each publisher to the str mountpoint of its
+# slot (display.slot), see janus.plugin.streaming.studio.jcfg.
+#
+# rtp_forward needs the admin_key from the "general" section of this plugin
+# (and the room secret, if one is set). With lock_rtp_forward = true only
+# requests with admin_key can create forwards:
+#
+#   general: {
+#       admin_key = "..."
+#       lock_rtp_forward = true
+#   }
+#
+# Codecs must match the str mountpoints: H264 constrained baseline + opus.
+
+room-9999: {
+	description = "Studio"
+	is_private = true                 # not listed by "list", hosts join by id
+
+	publishers = 4                    # host1, host2, screen + 1 spare (reconnect overlap)
+	bitrate = 2500000                 # enough for a clip on the screen slot
+	bitrate_cap = true                # clients cannot raise it
+	fir_freq = 10                     # periodic PLI, in addition to RTCP PLI from str
+
+	videocodec = "h264"
+	h264_profile = "42e01f"           # same profile-level-id as the mountpoints
+	audiocodec = "opus"
+	opus_fec = true
+
+	audiolevel_ext = true
+	audiolevel_event = false          # no talking events needed in the studio
+	videoorient_ext = true
+	playoutdelay_ext = true
+	transport_wide_cc_ext = true
+
+	notify_joining = true             # hosts see each other before publishing
+
+	record = false                    # no recording for now
+}

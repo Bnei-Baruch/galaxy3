@@ -23,10 +23,20 @@ export const DEFAULT_LAYOUT = "hosts";
 
 // Defaults for a new event in the admin form. Every value can be changed per event.
 // TODO: replace with the real studio gxy/str names and mountpoint ids.
+// str_host: IP/host of the str that the VideoRooms rtp_forward to (see forward.js).
 export const STUDIO_DEFAULTS = {
-  studio: {janus: "gxy1", room: 9999, str: "str1"},
+  studio: {janus: "gxy1", room: 9999, str: "str1", str_host: ""},
   mountpoints: {host1: 9001, host2: 9002, screen: 9003, guest: 9004, quad: 9005},
 };
+
+// TEMPORARY client-side rtp_forward (forward.js): admin_key of the VideoRoom
+// plugin (general.admin_key, required with lock_rtp_forward = true). It ends up
+// in the browser bundle, so set it via REACT_APP_STUDIO_ADMIN_KEY in .env rather
+// than committing the real key here.
+export const STUDIO_ADMIN_KEY = process.env.REACT_APP_STUDIO_ADMIN_KEY || "";
+
+// str host of an event; events saved before str_host existed use the default.
+export const strHost = (event) => event?.studio?.str_host || STUDIO_DEFAULTS.studio.str_host;
 
 export const newEventId = () => Date.now().toString(36);
 
