@@ -393,9 +393,9 @@ class StudioOnAir extends Component {
               size="mini"
               content={onAir ? "Снять" : "В эфир"}
               color={onAir ? "red" : "green"}
-              title={onAir ? "Снять с эфира: гость останавливает форвард" : "В эфир: гость включает микрофон и форвардит свой фид в студию"}
+              title={onAir ? "Снять с эфира и убрать из очереди: гость останавливает форвард" : "В эфир: гость включает микрофон и форвардит свой фид в студию"}
               disabled={!onAir && (!u || !event.active)}
-              onClick={(e) => (e.stopPropagation(), onAir ? takeOffAir(event, all) : this.toggleOnAir(u))}
+              onClick={(e) => (e.stopPropagation(), onAir ? this.removeFromQueue(id) : this.toggleOnAir(u))}
             />
             <Button compact size="mini" basic icon="trash" title="Убрать из очереди" onClick={(e) => (e.stopPropagation(), this.removeFromQueue(id))} />
           </Table.Cell>
