@@ -78,11 +78,24 @@ export const stopForwards = ({plugin, room, feedId}, ids) =>
 // Keeps exactly one forward for the current target. set(target) is idempotent:
 // call it on every relevant change, set(null) stops the forward.
 //   target = {plugin, room, feedId, slot, event}
+// onStatus({eventId, slot, feedId, state, error}) on every change, state:
+//   starting | forwarding | retrying | failed | stopped
 export class StudioForwarder {
-  constructor() {
+  constructor(onStatus) {
+    this.onStatus = onStatus;
     this.key = null;
+    this.target = null;
     this.active = null; // {target, ids}
     this.timer = null;
+  }
+
+  emit(target, state, error = null) {
+    if (typeof this.onStatus !== "function" || !target) return;
+    try {
+      this.onStatus({eventId: target.event?.id, slot: target.slot, feedId: target.feedId, state, error});
+    } catch (e) {
+      log.debug("[studio-forward] onStatus failed:", e && e.message);
+    }
   }
 
   set(target) {
@@ -91,9 +104,17 @@ export class StudioForwarder {
       ? [target.event.id, target.room, target.feedId, target.slot, target.event.mountpoints?.[target.slot], strHost(target.event)].join("|")
       : null;
     if (key === this.key) return;
+    const prev = this.target;
     this.key = key;
+    this.target = key ? target : null;
     this.stop();
-    if (key) this.attempt(target, key, 1);
+    // "stopped" only when the forward really ends, not when it moves to a new
+    // feed/event (the new target reports "starting" right away).
+    if (prev && (!key || prev.event?.id !== target.event?.id)) this.emit(prev, "stopped");
+    if (key) {
+      this.emit(target, "starting");
+      this.attempt(target, key, 1);
+    }
   }
 
   attempt(target, key, n) {
@@ -101,8 +122,10 @@ export class StudioForwarder {
       if (this.key !== key) return;
       if (n >= MAX_ATTEMPTS) {
         log.error("[studio-forward] giving up:", target.slot, why);
+        this.emit(target, "failed", why);
         return;
       }
+      this.emit(target, "retrying", why);
       this.timer = setTimeout(() => this.attempt(target, key, n + 1), RETRY_MS);
     };
     forwardPublisher(target)
@@ -116,6 +139,9 @@ export class StudioForwarder {
         if (ids.length) {
           log.info("[studio-forward] forwarding", target.slot, "stream ids:", ids);
           this.active = {target, ids};
+          this.emit(target, "forwarding");
+        } else {
+          this.emit(target, "failed", "нет str_host или id маунтпоинта");
         }
       })
       .catch((err) => {

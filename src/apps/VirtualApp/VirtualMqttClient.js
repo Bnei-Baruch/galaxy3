@@ -95,7 +95,7 @@ import ScreenShareView from "./components/ScreenShareView";
 import OnboardingDoor from "./components/OnboardingDoor.js";
 import {CountrySelectionDialog, SKIP_COUNTRY_DIALOG_KEY} from "./components/CountrySelectionDialog.js";
 import {REJOIN_ROOM_KEY, SessionEndedDialog} from "./components/SessionEndedDialog";
-import {findEventForRoom, StudioStore} from "../StudioApp/studio";
+import {findEventForRoom, publishForwardStatus, StudioStore} from "../StudioApp/studio";
 import StudioStream from "../StudioApp/StudioStream";
 import {StudioForwarder} from "../StudioApp/forward";
 import StudioBroadcast from "../StudioApp/components/StudioBroadcast";
@@ -219,7 +219,12 @@ class VirtualMqttClient extends Component {
     this.studioStore = null;
     // TEMPORARY: when we are the studio guest, our own room feed is rtp_forwarded
     // to the event's guest mountpoint from here (StudioApp/forward.js).
-    this.studioForwarder = new StudioForwarder();
+    // Its status goes to galaxy/studio/<eventId>/forward for the admin.
+    this.studioForwarder = new StudioForwarder((st) => {
+      const {user} = this.state;
+      if (!st.eventId || !user) return;
+      publishForwardStatus(st.eventId, {id: user.id, display: user.display, feed: st.feedId, state: st.state, error: st.error});
+    });
     this.studioStream = null;
     this.studioUnmutedMic = false; // we unmuted the mic because we went on air as the studio guest
 

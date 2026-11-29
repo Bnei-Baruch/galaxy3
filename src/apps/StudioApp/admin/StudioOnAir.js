@@ -27,6 +27,37 @@ const TRI = [
   {key: "off", text: "Нет", value: "off"},
 ];
 
+// rtp_forward status of the guest, reported by the guest's VirtualApp
+// (galaxy/studio/<eventId>/forward). Shown only when it is about the current guest.
+const FORWARD_STATES = {
+  starting: {color: "yellow", icon: "hourglass half", text: "запуск форварда"},
+  retrying: {color: "orange", icon: "redo", text: "повтор форварда"},
+  forwarding: {color: "green", icon: "check", text: "форвард идёт"},
+  failed: {color: "red", icon: "warning sign", text: "форвард не удался"},
+  stopped: {color: "grey", icon: "stop", text: "форвард остановлен"},
+};
+
+export const ForwardStatus = ({event}) => {
+  const guest = event && event.guest;
+  if (!guest) return null;
+  const f = event.forward;
+  if (!f || f.id !== guest.id) {
+    return (
+      <Label basic title="Клиент гостя ещё не ответил: нет нового кода, нет связи или он не в комнате события">
+        <Icon name="hourglass outline" /> ждём клиента гостя
+      </Label>
+    );
+  }
+  const st = FORWARD_STATES[f.state] || {color: "grey", icon: "question", text: f.state};
+  const time = f.ts ? new Date(f.ts).toLocaleTimeString() : "";
+  return (
+    <Label color={st.color} title={[f.error, time].filter(Boolean).join(" · ")}>
+      <Icon name={st.icon} /> {st.text}
+      {f.error && f.state !== "forwarding" ? <Label.Detail>{f.error}</Label.Detail> : null}
+    </Label>
+  );
+};
+
 const queueKey = (eventId) => `studio-air-queue-${eventId}`;
 const loadQueue = (eventId) => {
   try {
@@ -250,9 +281,12 @@ class StudioOnAir extends Component {
           </Button.Group>
         )}
         {event?.guest ? (
-          <Label color="red">
-            <Icon name="microphone" /> {event.guest.display}
-          </Label>
+          <>
+            <Label color="red">
+              <Icon name="microphone" /> {event.guest.display}
+            </Label>
+            <ForwardStatus event={event} />
+          </>
         ) : (
           event && <Label basic>в эфире никого</Label>
         )}

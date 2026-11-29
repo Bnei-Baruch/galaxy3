@@ -4,6 +4,9 @@
 //   galaxy/studio/<eventId>          event definition (written by the admin only)
 //   galaxy/studio/<eventId>/layout   {layout, ts}     (admin + StudioClient slot=screen)
 //   galaxy/studio/<eventId>/guest    {id, display, room, janus, rfid, ts} | empty (admin)
+//   galaxy/studio/<eventId>/forward  {id, state, error, ts} | empty: rtp_forward
+//                                    status of the guest (guest's VirtualApp; the
+//                                    admin clears it when the guest changes)
 // Layout and guest live in their own topics so two writers never overwrite each
 // other's fields of one big document.
 // An empty retained payload clears a topic (= event deleted / no guest).
@@ -16,6 +19,7 @@ export const STUDIO_SUB = `${STUDIO_NS}/#`;
 export const eventTopic = (id) => `${STUDIO_NS}/${id}`;
 export const layoutTopic = (id) => `${STUDIO_NS}/${id}/layout`;
 export const guestTopic = (id) => `${STUDIO_NS}/${id}/guest`;
+export const forwardTopic = (id) => `${STUDIO_NS}/${id}/forward`;
 
 export const SLOTS = ["host1", "host2", "screen", "guest"];
 export const LAYOUTS = ["hosts", "screen_hosts", "screen"];
@@ -70,11 +74,19 @@ export const publishEvent = (event) =>
 export const deleteEvent = (id) => {
   clearRetained(layoutTopic(id));
   clearRetained(guestTopic(id));
+  clearRetained(forwardTopic(id));
   clearRetained(eventTopic(id));
 };
 export const publishLayout = (id, layout) => publishRetained(layoutTopic(id), {layout, ts: Date.now()});
-export const publishGuest = (id, guest) =>
-  guest ? publishRetained(guestTopic(id), {...guest, ts: Date.now()}) : clearRetained(guestTopic(id));
+// The forward status of the previous guest is cleared first, so the admin never
+// shows a stale "forwarding" for a new guest.
+export const publishGuest = (id, guest) => {
+  clearRetained(forwardTopic(id));
+  if (guest) publishRetained(guestTopic(id), {...guest, ts: Date.now()});
+  else clearRetained(guestTopic(id));
+};
+// status: {id (user id), state: starting|forwarding|retrying|failed|stopped, error}
+export const publishForwardStatus = (id, status) => publishRetained(forwardTopic(id), {...status, ts: Date.now()});
 
 function publishRetained(topic, payload) {
   mqtt.send(JSON.stringify(payload), true, topic);
@@ -95,6 +107,7 @@ export class StudioStore {
     this.defs = {};
     this.layouts = {};
     this.guests = {};
+    this.forwards = {};
   }
 
   start() {
@@ -127,6 +140,9 @@ export class StudioStore {
     } else if (target === "guest") {
       if (msg) this.guests[id] = msg;
       else delete this.guests[id];
+    } else if (target === "forward") {
+      if (msg) this.forwards[id] = msg;
+      else delete this.forwards[id];
     } else {
       return;
     }
@@ -140,6 +156,7 @@ export class StudioStore {
         ...this.defs[id],
         layout: LAYOUTS.includes(this.layouts[id]) ? this.layouts[id] : DEFAULT_LAYOUT,
         guest: this.guests[id] || null,
+        forward: this.forwards[id] || null,
       };
     });
     return out;
