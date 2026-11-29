@@ -1726,7 +1726,12 @@ class VirtualMqttClient extends Component {
       if (this.studioStream) this.studioStream.stop();
       JanusStream.suspend(false);
       // On room exit the broadcast is restarted by the next join, not here.
-      if (shidur && room !== "") JanusStream.initStreaming();
+      // suspend() closed the str session; with the broadcast off we still need
+      // it back for the main quad.
+      if (room !== "") {
+        if (shidur) JanusStream.initStreaming();
+        else JanusStream.initStrServer(null);
+      }
     } else if (shidur) {
       // Same or another event: start() is a no-op when the str/mountpoints didn't change.
       this.studioStream.start(event);

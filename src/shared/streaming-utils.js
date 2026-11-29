@@ -82,9 +82,15 @@ class JanusStream {
     this.suspended = false;
   }
 
+  // Suspend also closes the str session: otherwise the str chosen by strdb
+  // stays connected (idle) for the whole event. initStreaming() opens a new one.
   suspend = (on) => {
     this.suspended = on;
-    if (on) this.toggle("shidur");
+    if (on) {
+      this.toggle("shidur");
+      this.toggle("quad");
+      this.destroy();
+    }
   };
 
   setUser = (user) => {
@@ -209,9 +215,17 @@ class JanusStream {
   };
 
   initJanus = (str, cb) => {
+    // An initStreaming()/reconnect started before suspend() may land here later
+    // (e.g. after the strdb request): don't connect while suspended.
+    if (this.suspended) {
+      log.info("[shidur] suspended (studio mode), skip str session:", str);
+      return;
+    }
     let janus = new JanusMqtt(this.user, str, mqtt.clientId);
+    this._strSession = janus;
 
     janus.onStatus = (srv, status) => {
+      if (this._strSession !== janus) return; // a session closed by suspend()/destroy()
       if (status !== "online") {
         this.reconnectAttempts++;
         log.warn("[shidur] janus status: " + status + ", reconnect attempt: " + this.reconnectAttempts + "/30");
@@ -254,6 +268,16 @@ class JanusStream {
 
     janus.init().then((data) => {
       log.debug("[shidur] init: ", data);
+      if (this.suspended || this._strSession !== janus) {
+        log.info("[shidur] suspended during init, close str session:", str);
+        try {
+          const p = janus.destroy();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (e) {
+          /* already gone */
+        }
+        return;
+      }
       this.janus = janus;
       if (typeof cb === "function") cb();
     }).catch((err) => log.debug("[shidur] janus init failed (will be retried via onStatus):", err && err.message));
@@ -507,6 +531,7 @@ class JanusStream {
   };
 
   destroy() {
+    this._strSession = null;
     this.clean();
     if (this.janus) {
       try {
