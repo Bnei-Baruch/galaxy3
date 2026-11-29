@@ -30,7 +30,28 @@ export const STUDIO_DEFAULTS = {
 
 export const newEventId = () => Date.now().toString(36);
 
-export const publishEvent = (event) => publishRetained(eventTopic(event.id), {...event, ts: Date.now()});
+// RTP ports of a mountpoint on the studio str, derived from its id (same scheme
+// as infra/janus.plugin.streaming.studio.jcfg): 90NN -> 190NN0 base,
+//   audio = base, video = base + 2, video RTCP (rtp_forward rtcp_port) = base + 3.
+// Temporary convention for testing; later the ports should come from str itself.
+export const PORT_BASE = 19000;
+export const MOUNTPOINT_BASE = 9000;
+export const mountpointPorts = (id) => {
+  const n = Number(id) - MOUNTPOINT_BASE;
+  if (!Number.isInteger(n) || n < 1 || n > 99) return null;
+  const base = PORT_BASE + n * 10;
+  return {audio: base, video: base + 2, rtcp: base + 3};
+};
+export const eventPorts = (mountpoints = {}) => {
+  const out = {};
+  Object.keys(mountpoints).forEach((slot) => (out[slot] = mountpointPorts(mountpoints[slot])));
+  return out;
+};
+
+// `ports` is derived from `mountpoints` on every publish, so the backend can read
+// the rtp_forward ports right from galaxy/studio/<eventId>.
+export const publishEvent = (event) =>
+  publishRetained(eventTopic(event.id), {...event, ports: eventPorts(event.mountpoints), ts: Date.now()});
 export const deleteEvent = (id) => {
   clearRetained(layoutTopic(id));
   clearRetained(guestTopic(id));

@@ -8,6 +8,7 @@ import mqtt from "../../../shared/mqtt";
 import {
   busyRooms,
   deleteEvent,
+  mountpointPorts,
   LAYOUTS,
   newEventId,
   publishEvent,
@@ -258,6 +259,22 @@ class StudioManager extends Component {
                 onChange={(e, {value}) => this.setDraft("mountpoints." + m, Number(value))}
               />
             ))}
+          </Form.Group>
+          <Form.Group widths="equal">
+            {MOUNTPOINTS.map((m) => {
+              const p = mountpointPorts(draft.mountpoints[m]);
+              return (
+                <Form.Field key={m}>
+                  {p ? (
+                    <small>
+                      {m === "quad" ? `video ${p.video}` : `audio ${p.audio} · video ${p.video} · rtcp ${p.rtcp}`}
+                    </small>
+                  ) : (
+                    <small style={{color: "#db2828"}}>id вне 9001–9099</small>
+                  )}
+                </Form.Field>
+              );
+            })}
           </Form.Group>
           <Button primary onClick={this.saveDraft}>
             Сохранить

@@ -1,0 +1,158 @@
+# Studio mode: mountpoints on the studio str (Janus 1.x, multistream format).
+# Add these entries to janus.plugin.streaming.jcfg on the server named in
+# event.studio.str. Ids must match event.mountpoints (STUDIO_DEFAULTS in studio.js).
+#
+# Port scheme (mirrored by mountpointPorts() in ../studio.js, keep in sync):
+#   base = 19000 + (id - 9000) * 10, e.g. mountpoint 9004 -> 19040
+#   base     audio (opus)
+#   base+2   video (H264)
+#   base+3   video RTCP: Janus sends PLI back to the rtp_forward source, so a
+#          new viewer or a lost keyframe is recovered at once, not after the
+#          publisher's next periodic keyframe.
+#
+# Codecs must match the VideoRoom the stream comes from (videocodec/audiocodec
+# of the studio room and of the gxy rooms where guests sit). If the rooms are
+# VP8, replace the video codec with: codec = "vp8", pt = 96, no fmtp.
+#
+# is_private: hidden from the "list" request, clients watch by id.
+# videobufferkf: the last keyframe is kept and sent to a new viewer right away.
+
+host1: {
+	type = "rtp"
+	id = 9001
+	description = "Studio host1"
+	is_private = true
+	media = (
+		{
+			type = "audio"
+			mid = "a"
+			label = "audio"
+			port = 19010
+			pt = 111
+			codec = "opus"
+			fmtp = "stereo=1;sprop-stereo=1"
+		},
+		{
+			type = "video"
+			mid = "v"
+			label = "video"
+			port = 19012
+			rtcpport = 19013
+			pt = 126
+			codec = "h264"
+			fmtp = "profile-level-id=42e01f;packetization-mode=1"
+			videobufferkf = true
+		}
+	)
+}
+
+host2: {
+	type = "rtp"
+	id = 9002
+	description = "Studio host2"
+	is_private = true
+	media = (
+		{
+			type = "audio"
+			mid = "a"
+			label = "audio"
+			port = 19020
+			pt = 111
+			codec = "opus"
+			fmtp = "stereo=1;sprop-stereo=1"
+		},
+		{
+			type = "video"
+			mid = "v"
+			label = "video"
+			port = 19022
+			rtcpport = 19023
+			pt = 126
+			codec = "h264"
+			fmtp = "profile-level-id=42e01f;packetization-mode=1"
+			videobufferkf = true
+		}
+	)
+}
+
+# Screen slot: a shared tab/screen with its audio (clip sound).
+screen: {
+	type = "rtp"
+	id = 9003
+	description = "Studio screen"
+	is_private = true
+	media = (
+		{
+			type = "audio"
+			mid = "a"
+			label = "audio"
+			port = 19030
+			pt = 111
+			codec = "opus"
+			fmtp = "stereo=1;sprop-stereo=1"
+		},
+		{
+			type = "video"
+			mid = "v"
+			label = "video"
+			port = 19032
+			rtcpport = 19033
+			pt = 126
+			codec = "h264"
+			fmtp = "profile-level-id=42e01f;packetization-mode=1"
+			videobufferkf = true
+		}
+	)
+}
+
+# Guest: forwarded from the guest's own feed in their gxy room.
+guest: {
+	type = "rtp"
+	id = 9004
+	description = "Studio guest"
+	is_private = true
+	media = (
+		{
+			type = "audio"
+			mid = "a"
+			label = "audio"
+			port = 19040
+			pt = 111
+			codec = "opus"
+			fmtp = "stereo=1;sprop-stereo=1"
+		},
+		{
+			type = "video"
+			mid = "v"
+			label = "video"
+			port = 19042
+			rtcpport = 19043
+			pt = 126
+			codec = "h264"
+			fmtp = "profile-level-id=42e01f;packetization-mode=1"
+			videobufferkf = true
+		}
+	)
+}
+
+# Quad: StudioQuadOut captured on the VM (e.g. ffmpeg -> RTP H264), video only.
+# ffmpeg sends no RTCP and ignores PLI, so the encoder needs a short GOP
+# (e.g. -g 50 at 25 fps) for viewers to start fast.
+quad: {
+	type = "rtp"
+	id = 9005
+	description = "Studio quad"
+	is_private = true
+	media = (
+		{
+			type = "video"
+			mid = "v"
+			label = "video"
+			port = 19052
+			pt = 126
+			codec = "h264"
+			fmtp = "profile-level-id=42e01f;packetization-mode=1"
+			videobufferkf = true
+		}
+	)
+}
