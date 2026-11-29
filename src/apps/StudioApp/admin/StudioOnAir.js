@@ -219,8 +219,11 @@ class StudioOnAir extends Component {
   toggleOnAir = (u) => {
     const event = this.event();
     if (!event) return;
-    if (event.guest?.id === u.id) takeOffAir(event, this.users());
-    else putOnAir(event, u, this.users());
+    if (event.guest?.id === u.id) return takeOffAir(event, this.users());
+    // Replacing the guest: the previous one is taken off air and leaves the queue.
+    const prev = event.guest?.id;
+    putOnAir(event, u, this.users());
+    if (prev) this.setQueue(this.state.air_queue.filter((x) => x !== prev));
   };
 
   // ---- Render ---------------------------------------------------------------------
