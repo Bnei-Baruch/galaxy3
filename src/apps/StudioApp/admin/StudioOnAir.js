@@ -1,4 +1,4 @@
-// "Эфир" tab of the studio admin, based on WebinarApp/admin/RoomUsers.js:
+// "On air" tab of the studio admin, based on WebinarApp/admin/RoomUsers.js:
 //   left   - people in the rooms of the selected event (filters), click = preview;
 //   center - preview of the selected person (subscriber only, with audio);
 //   right  - air queue (on air / off air) and raised hands;
@@ -20,21 +20,21 @@ import UserPreview from "./UserPreview";
 import "./StudioOnAir.scss";
 
 const POLL_MS = 5000;
-const LAYOUT_LABELS = {hosts: "Ведущие", screen_hosts: "Экран + ведущие", screen: "Только экран"};
+const LAYOUT_LABELS = {hosts: "Hosts", screen_hosts: "Screen + hosts", screen: "Screen only"};
 const TRI = [
-  {key: "any", text: "Все", value: ""},
-  {key: "on", text: "Да", value: "on"},
-  {key: "off", text: "Нет", value: "off"},
+  {key: "any", text: "All", value: ""},
+  {key: "on", text: "Yes", value: "on"},
+  {key: "off", text: "No", value: "off"},
 ];
 
 // rtp_forward status of the guest, reported by the guest's VirtualApp
 // (galaxy/studio/<eventId>/forward). Shown only when it is about the current guest.
 const FORWARD_STATES = {
-  starting: {color: "yellow", icon: "hourglass half", text: "запуск форварда"},
-  retrying: {color: "orange", icon: "redo", text: "повтор форварда"},
-  forwarding: {color: "green", icon: "check", text: "форвард идёт"},
-  failed: {color: "red", icon: "warning sign", text: "форвард не удался"},
-  stopped: {color: "grey", icon: "stop", text: "форвард остановлен"},
+  starting: {color: "yellow", icon: "hourglass half", text: "forward starting"},
+  retrying: {color: "orange", icon: "redo", text: "forward retrying"},
+  forwarding: {color: "green", icon: "check", text: "forwarding"},
+  failed: {color: "red", icon: "warning sign", text: "forward failed"},
+  stopped: {color: "grey", icon: "stop", text: "forward stopped"},
 };
 
 export const ForwardStatus = ({event}) => {
@@ -43,8 +43,8 @@ export const ForwardStatus = ({event}) => {
   const f = event.forward;
   if (!f || f.id !== guest.id) {
     return (
-      <Label basic title="Клиент гостя ещё не ответил: нет нового кода, нет связи или он не в комнате события">
-        <Icon name="hourglass outline" /> ждём клиента гостя
+      <Label basic title="The guest client has not answered yet: old client code, no connection, or not in a room of the event">
+        <Icon name="hourglass outline" /> waiting for the guest client
       </Label>
     );
   }
@@ -269,8 +269,8 @@ class StudioOnAir extends Component {
     }));
     return (
       <Segment className="studio-onair__header">
-        <Dropdown selection placeholder="Событие" options={options} value={eventId} onChange={(e, {value}) => this.selectEvent(value)} />
-        {event && (event.active ? <Label color="red">ACTIVE</Label> : <Label>не активно</Label>)}
+        <Dropdown selection placeholder="Event" options={options} value={eventId} onChange={(e, {value}) => this.selectEvent(value)} />
+        {event && (event.active ? <Label color="red">ACTIVE</Label> : <Label>not active</Label>)}
         {event && (
           <Button.Group size="small">
             {LAYOUTS.map((l) => (
@@ -288,7 +288,7 @@ class StudioOnAir extends Component {
             <ForwardStatus event={event} />
           </>
         ) : (
-          event && <Label basic>в эфире никого</Label>
+          event && <Label basic>nobody on air</Label>
         )}
         {this.isRoot() && (
           <Button
@@ -296,7 +296,7 @@ class StudioOnAir extends Component {
             size="small"
             floated="right"
             icon="settings"
-            content="Управление клиентом"
+            content="Client control"
             active={this.state.showControl}
             onClick={() => this.setState({showControl: !this.state.showControl})}
           />
@@ -313,32 +313,32 @@ class StudioOnAir extends Component {
     );
     return (
       <Segment textAlign="center" color="orange">
-        {cmd("client-question", "question", "yellow", "Поднять/снять вопрос")}
-        {cmd("client-reconnect", "sync alternate", "brown", "Переподключить")}
-        {cmd("client-reload", "redo alternate", "olive", "Перезагрузить страницу")}
-        {cmd("client-mute", "microphone", "teal", "Микрофон вкл/выкл")}
-        {cmd("video-mute", "eye", "pink", "Камера вкл/выкл")}
-        {cmd("client-kicked", "user x", "red", "Выгнать")}
-        {!feed_user && <span className="studio-onair__hint">выберите человека в списке</span>}
+        {cmd("client-question", "question", "yellow", "Raise/lower question")}
+        {cmd("client-reconnect", "sync alternate", "brown", "Reconnect")}
+        {cmd("client-reload", "redo alternate", "olive", "Reload page")}
+        {cmd("client-mute", "microphone", "teal", "Mic on/off")}
+        {cmd("video-mute", "eye", "pink", "Camera on/off")}
+        {cmd("client-kicked", "user x", "red", "Kick")}
+        {!feed_user && <span className="studio-onair__hint">select a person in the list</span>}
       </Segment>
     );
   }
 
   renderFilters() {
     const {filters} = this.state;
-    const roomOptions = [{key: "all", text: "Все комнаты", value: ""}].concat(
+    const roomOptions = [{key: "all", text: "All rooms", value: ""}].concat(
       this.eventRooms().map((r) => ({key: r.room, text: r.description, value: r.room}))
     );
     return (
       <div className="studio-onair__filters">
-        <Input icon="search" placeholder="Имя" value={filters.display} onChange={(e, {value}) => this.setFilter("display", value)} />
+        <Input icon="search" placeholder="Name" value={filters.display} onChange={(e, {value}) => this.setFilter("display", value)} />
         <Select compact options={roomOptions} value={filters.room} onChange={(e, {value}) => this.setFilter("room", value)} />
         <span>
-          Кам:&nbsp;
+          Cam:&nbsp;
           <Select compact options={TRI} value={filters.camera} onChange={(e, {value}) => this.setFilter("camera", value)} />
         </span>
         <span>
-          Вопрос:&nbsp;
+          Question:&nbsp;
           <Select compact options={TRI} value={filters.question} onChange={(e, {value}) => this.setFilter("question", value)} />
         </span>
       </div>
@@ -387,7 +387,7 @@ class StudioOnAir extends Component {
     const {user} = this.props;
     const {feed_user, air_queue} = this.state;
     const event = this.event();
-    if (!event) return <Message info content="Нет событий. Создайте событие во вкладке «События»." />;
+    if (!event) return <Message info content="No events. Create one in the Events tab." />;
 
     const users = this.filteredUsers();
     const all = this.users();
@@ -406,7 +406,7 @@ class StudioOnAir extends Component {
         </Table.Cell>
         <Table.Cell collapsing>{u.camera ? cam : ""}</Table.Cell>
         <Table.Cell collapsing>
-          <Button compact size="mini" icon="plus" color="blue" disabled={inQueue(u)} title="В эфирную очередь" onClick={(e) => (e.stopPropagation(), this.addToQueue(u))} />
+          <Button compact size="mini" icon="plus" color="blue" disabled={inQueue(u)} title="Add to the air queue" onClick={(e) => (e.stopPropagation(), this.addToQueue(u))} />
         </Table.Cell>
       </Table.Row>
     ));
@@ -418,23 +418,23 @@ class StudioOnAir extends Component {
         <Table.Row key={id} active={u && isSel(u)} negative={onAir} disabled={!u && !onAir} onClick={() => u && this.selectUser(u)}>
           <Table.Cell>
             {onAir ? <Icon color="red" name="microphone" /> : ""}
-            {u ? userName(u) : onAir ? event.guest.display : "(вышел)"}
+            {u ? userName(u) : onAir ? event.guest.display : "(left)"}
             {u && <div className="studio-onair__room">{u.room_name}</div>}
           </Table.Cell>
           <Table.Cell collapsing>{u?.camera ? cam : ""}</Table.Cell>
           <Table.Cell collapsing>
-            {/* "В эфир" publishes the event guest; the guest's VirtualApp then
+            {/* "On air" publishes the event guest; the guest's VirtualApp then
                 unmutes its mic and rtp_forwards its own feed (forward.js). */}
             <Button
               compact
               size="mini"
-              content={onAir ? "Снять" : "В эфир"}
+              content={onAir ? "Take off" : "On air"}
               color={onAir ? "red" : "green"}
-              title={onAir ? "Снять с эфира и убрать из очереди: гость останавливает форвард" : "В эфир: гость включает микрофон и форвардит свой фид в студию"}
+              title={onAir ? "Take off air and remove from the queue: the guest stops the forward" : "Put on air: the guest turns on the mic and forwards their feed to the studio"}
               disabled={!onAir && (!u || !event.active)}
               onClick={(e) => (e.stopPropagation(), onAir ? this.removeFromQueue(id) : this.toggleOnAir(u))}
             />
-            <Button compact size="mini" basic icon="trash" title="Убрать из очереди" onClick={(e) => (e.stopPropagation(), this.removeFromQueue(id))} />
+            <Button compact size="mini" basic icon="trash" title="Remove from the queue" onClick={(e) => (e.stopPropagation(), this.removeFromQueue(id))} />
           </Table.Cell>
         </Table.Row>
       );
@@ -450,7 +450,7 @@ class StudioOnAir extends Component {
         </Table.Cell>
         <Table.Cell collapsing>{u.camera ? cam : ""}</Table.Cell>
         <Table.Cell collapsing>
-          <Button compact size="mini" icon="plus" color="blue" title="В эфирную очередь" onClick={(e) => (e.stopPropagation(), this.addToQueue(u))} />
+          <Button compact size="mini" icon="plus" color="blue" title="Add to the air queue" onClick={(e) => (e.stopPropagation(), this.addToQueue(u))} />
         </Table.Cell>
       </Table.Row>
     ));
@@ -459,7 +459,7 @@ class StudioOnAir extends Component {
       <div className="studio-onair">
         {this.renderHeader(event)}
         {this.renderControl()}
-        {!event.active && <Message warning size="tiny" content="Событие не активно: выводить в эфир нельзя, только готовить очередь." />}
+        {!event.active && <Message warning size="tiny" content="The event is not active: you can only prepare the queue, not put people on air." />}
         <Grid stackable>
           <Grid.Row>
             <Grid.Column width={4}>
@@ -469,7 +469,7 @@ class StudioOnAir extends Component {
                   <Table.Body>
                     <Table.Row disabled positive>
                       <Table.Cell colSpan={3}>
-                        Люди: {users.length} / {all.length}
+                        People: {users.length} / {all.length}
                       </Table.Cell>
                     </Table.Row>
                     {usersGrid}
@@ -485,7 +485,7 @@ class StudioOnAir extends Component {
                       <b>{userName(feed_user)}</b> · {feed_user.room_name} {this.renderInfo()}
                     </>
                   ) : (
-                    "Выберите человека для превью"
+                    "Select a person to preview"
                   )}
                 </div>
                 <div className="studio-onair__video">
@@ -501,7 +501,7 @@ class StudioOnAir extends Component {
                 <Table selectable compact="very" basic unstackable>
                   <Table.Body>
                     <Table.Row disabled warning>
-                      <Table.Cell colSpan={3}>Эфирная очередь: {air_queue.length}</Table.Cell>
+                      <Table.Cell colSpan={3}>Air queue: {air_queue.length}</Table.Cell>
                     </Table.Row>
                     {queueGrid}
                   </Table.Body>
@@ -511,7 +511,7 @@ class StudioOnAir extends Component {
                 <Table selectable compact="very" basic unstackable>
                   <Table.Body>
                     <Table.Row disabled positive>
-                      <Table.Cell colSpan={3}>Поднятые руки: {hands.length}</Table.Cell>
+                      <Table.Cell colSpan={3}>Raised hands: {hands.length}</Table.Cell>
                     </Table.Row>
                     {handsGrid}
                   </Table.Body>

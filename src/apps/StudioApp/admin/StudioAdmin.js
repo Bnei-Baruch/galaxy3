@@ -1,6 +1,6 @@
 // Admin of the Studio mode (entry "sadmin"): login + two tabs
-//   События - create / edit / activate events (StudioManager)
-//   Эфир    - people of the event rooms, preview, air queue, guest on air,
+//   Events - create / edit / activate events (StudioManager)
+//   On air - people of the event rooms, preview, air queue, guest on air,
 //             layout; client remote control for root only (StudioOnAir).
 import React, {Component} from "react";
 import {Tab} from "semantic-ui-react";
@@ -50,7 +50,7 @@ class StudioAdmin extends Component {
 
     const panes = [
       {
-        menuItem: {key: "onair", icon: "microphone", content: "Эфир"},
+        menuItem: {key: "onair", icon: "microphone", content: "On air"},
         render: () => (
           <Tab.Pane attached={false}>
             <StudioOnAir user={user} />
@@ -58,7 +58,7 @@ class StudioAdmin extends Component {
         ),
       },
       {
-        menuItem: {key: "events", icon: "calendar alternate outline", content: "События"},
+        menuItem: {key: "events", icon: "calendar alternate outline", content: "Events"},
         render: () => (
           <Tab.Pane attached={false}>
             <StudioManager user={user} />

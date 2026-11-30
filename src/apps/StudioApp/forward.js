@@ -141,7 +141,7 @@ export class StudioForwarder {
           this.active = {target, ids};
           this.emit(target, "forwarding");
         } else {
-          this.emit(target, "failed", "нет str_host или id маунтпоинта");
+          this.emit(target, "failed", "no str_host or mountpoint id");
         }
       })
       .catch((err) => {

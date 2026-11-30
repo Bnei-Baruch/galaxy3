@@ -85,11 +85,11 @@ class StudioManager extends Component {
 
   saveDraft = () => {
     const {draft} = this.state;
-    if (!draft.name.trim()) return alert("Введите название события");
+    if (!draft.name.trim()) return alert("Enter the event name");
     const busy = busyRooms(this.state.events, draft.id);
     const conflict = draft.rooms.filter((r) => busy[Number(r)]);
     if (conflict.length > 0) {
-      return alert("Комнаты уже в другом событии: " + conflict.map((r) => this.roomName(r)).join(", "));
+      return alert("Rooms already in another event: " + conflict.map((r) => this.roomName(r)).join(", "));
     }
     // `active` is changed only by Activate/Stop, never by a (possibly stale) draft.
     const saved = this.state.events[draft.id];
@@ -100,8 +100,8 @@ class StudioManager extends Component {
   removeEvent = () => {
     const event = this.selected();
     if (!event) return;
-    if (event.active) return alert("Сначала деактивируйте событие");
-    if (!window.confirm(`Удалить событие "${event.name}"?`)) return;
+    if (event.active) return alert("Stop the event first");
+    if (!window.confirm(`Delete event "${event.name}"?`)) return;
     deleteEvent(event.id);
     this.setState({selectedId: null, draft: null});
   };
@@ -110,7 +110,7 @@ class StudioManager extends Component {
     const event = this.selected();
     if (!event) return;
     const name = event.name;
-    if (!window.confirm(active ? `Активировать "${name}"? Комнаты переключатся на студию.` : `Остановить "${name}"? Комнаты вернутся на обычную трансляцию.`)) return;
+    if (!window.confirm(active ? `Activate "${name}"? The rooms will switch to the studio.` : `Stop "${name}"? The rooms will go back to the regular broadcast.`)) return;
     if (!active) {
       // Fresh users to clear the guest's question flag.
       api
@@ -135,8 +135,8 @@ class StudioManager extends Component {
     return (
       <Segment>
         <Header as="h4">
-          События
-          <Button size="mini" floated="right" primary icon="plus" content="Новое" onClick={this.newEvent} />
+          Events
+          <Button size="mini" floated="right" primary icon="plus" content="New" onClick={this.newEvent} />
         </Header>
         <List divided selection>
           {list.map((e) => (
@@ -147,12 +147,12 @@ class StudioManager extends Component {
               <List.Content>
                 <List.Header>{e.name || e.id}</List.Header>
                 <List.Description>
-                  {e.date} · комнат: {(e.rooms || []).length}
+                  {e.date} · rooms: {(e.rooms || []).length}
                 </List.Description>
               </List.Content>
             </List.Item>
           ))}
-          {list.length === 0 && <List.Item disabled>Нет событий</List.Item>}
+          {list.length === 0 && <List.Item disabled>No events</List.Item>}
         </List>
       </Segment>
     );
@@ -160,7 +160,7 @@ class StudioManager extends Component {
 
   renderEditor() {
     const {draft, rooms, events} = this.state;
-    if (!draft) return <Message info content="Выберите событие или создайте новое" />;
+    if (!draft) return <Message info content="Select an event or create a new one" />;
     const saved = events[draft.id];
     const locked = !!saved?.active; // rooms and streams can't change while active
     const busy = busyRooms(events, draft.id);
@@ -174,16 +174,16 @@ class StudioManager extends Component {
 
     return (
       <Segment>
-        <Header as="h4">{saved ? "Событие" : "Новое событие"}</Header>
+        <Header as="h4">{saved ? "Event" : "New event"}</Header>
         <Form>
           <Form.Group widths="equal">
-            <Form.Input label="Название" value={draft.name} onChange={(e, {value}) => this.setDraft("name", value)} />
-            <Form.Input label="Дата" type="date" value={draft.date} onChange={(e, {value}) => this.setDraft("date", value)} />
+            <Form.Input label="Name" value={draft.name} onChange={(e, {value}) => this.setDraft("name", value)} />
+            <Form.Input label="Date" type="date" value={draft.date} onChange={(e, {value}) => this.setDraft("date", value)} />
           </Form.Group>
           <Form.Field>
-            <label>Комнаты ({draft.rooms.length})</label>
+            <label>Rooms ({draft.rooms.length})</label>
             <Dropdown
-              placeholder="Комнаты"
+              placeholder="Rooms"
               fluid
               multiple
               search
@@ -195,10 +195,10 @@ class StudioManager extends Component {
             />
           </Form.Field>
           <Form.Group widths="equal">
-            <Form.Input label="Студия: gxy" disabled={locked} value={draft.studio.janus} onChange={(e, {value}) => this.setDraft("studio.janus", value)} />
-            <Form.Input label="Студия: комната" disabled={locked} value={String(draft.studio.room ?? "")} onChange={(e, {value}) => this.setDraft("studio.room", value.trim())} />
-            <Form.Input label="Студия: str" disabled={locked} value={draft.studio.str} onChange={(e, {value}) => this.setDraft("studio.str", value)} />
-            <Form.Input label="Студия: str host (IP для rtp_forward)" disabled={locked} value={draft.studio.str_host || ""} onChange={(e, {value}) => this.setDraft("studio.str_host", value.trim())} />
+            <Form.Input label="Studio: gxy" disabled={locked} value={draft.studio.janus} onChange={(e, {value}) => this.setDraft("studio.janus", value)} />
+            <Form.Input label="Studio: room" disabled={locked} value={String(draft.studio.room ?? "")} onChange={(e, {value}) => this.setDraft("studio.room", value.trim())} />
+            <Form.Input label="Studio: str" disabled={locked} value={draft.studio.str} onChange={(e, {value}) => this.setDraft("studio.str", value)} />
+            <Form.Input label="Studio: str host (IP for rtp_forward)" disabled={locked} value={draft.studio.str_host || ""} onChange={(e, {value}) => this.setDraft("studio.str_host", value.trim())} />
           </Form.Group>
           <Form.Group widths="equal">
             {MOUNTPOINTS.map((m) => (
@@ -222,34 +222,34 @@ class StudioManager extends Component {
                       {m === "quad" ? `video ${p.video}` : `audio ${p.audio} · video ${p.video} · rtcp ${p.rtcp}`}
                     </small>
                   ) : (
-                    <small style={{color: "#db2828"}}>id вне 9001–9099</small>
+                    <small style={{color: "#db2828"}}>id outside 9001–9099</small>
                   )}
                 </Form.Field>
               );
             })}
           </Form.Group>
           <Button primary onClick={this.saveDraft}>
-            Сохранить
+            Save
           </Button>
           {saved && !saved.active && (
             <Button color="green" onClick={() => this.setActive(true)}>
-              Активировать
+              Activate
             </Button>
           )}
           {saved && saved.active && (
             <Button color="orange" onClick={() => this.setActive(false)}>
-              Остановить
+              Stop
             </Button>
           )}
           {saved && (
             <Button basic negative floated="right" onClick={this.removeEvent}>
-              Удалить
+              Delete
             </Button>
           )}
         </Form>
         {saved && (
           <Message size="tiny">
-            URL ведущих: <code>?event={saved.id}&amp;slot=host1|host2|screen</code> · Quad: <code>?event={saved.id}</code>
+            Hosts URL: <code>?event={saved.id}&amp;slot=host1|host2|screen</code> · Quad: <code>?event={saved.id}</code>
           </Message>
         )}
       </Segment>
