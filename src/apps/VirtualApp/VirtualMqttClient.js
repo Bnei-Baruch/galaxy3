@@ -2547,6 +2547,7 @@ class VirtualMqttClient extends Component {
           streams={studioStreams}
           layout={studioEvent.layout}
           guest={studioEvent.guest}
+          onAir={studioEvent.onAir}
           isGuest={this.isStudioGuest()}
         />
       );

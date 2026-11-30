@@ -20,6 +20,10 @@ export const eventTopic = (id) => `${STUDIO_NS}/${id}`;
 export const layoutTopic = (id) => `${STUDIO_NS}/${id}/layout`;
 export const guestTopic = (id) => `${STUDIO_NS}/${id}/guest`;
 export const forwardTopic = (id) => `${STUDIO_NS}/${id}/forward`;
+// One topic per slot (written by that slot's StudioClient), so the hosts never
+// overwrite each other: {on: true|false, ts}. No message = off air.
+export const ON_AIR_SLOTS = ["host1", "host2", "screen"];
+export const onAirTopic = (id, slot) => `${STUDIO_NS}/${id}/onair-${slot}`;
 
 export const SLOTS = ["host1", "host2", "screen", "guest"];
 export const LAYOUTS = ["hosts", "screen_hosts", "screen"];
@@ -75,6 +79,7 @@ export const deleteEvent = (id) => {
   clearRetained(layoutTopic(id));
   clearRetained(guestTopic(id));
   clearRetained(forwardTopic(id));
+  ON_AIR_SLOTS.forEach((slot) => clearRetained(onAirTopic(id, slot)));
   clearRetained(eventTopic(id));
 };
 export const publishLayout = (id, layout) => publishRetained(layoutTopic(id), {layout, ts: Date.now()});
@@ -87,6 +92,7 @@ export const publishGuest = (id, guest) => {
 };
 // status: {id (user id), state: starting|forwarding|retrying|failed|stopped, error}
 export const publishForwardStatus = (id, status) => publishRetained(forwardTopic(id), {...status, ts: Date.now()});
+export const publishOnAir = (id, slot, on) => publishRetained(onAirTopic(id, slot), {on: !!on, ts: Date.now()});
 
 function publishRetained(topic, payload) {
   mqtt.send(JSON.stringify(payload), true, topic);
@@ -108,6 +114,7 @@ export class StudioStore {
     this.layouts = {};
     this.guests = {};
     this.forwards = {};
+    this.onAir = {}; // id -> {slot: true}
   }
 
   start() {
@@ -145,6 +152,10 @@ export class StudioStore {
     } else if (target === "forward") {
       if (msg) this.forwards[id] = msg;
       else delete this.forwards[id];
+    } else if (target && target.startsWith("onair-")) {
+      const slot = target.slice("onair-".length);
+      if (!ON_AIR_SLOTS.includes(slot)) return;
+      this.onAir[id] = {...this.onAir[id], [slot]: !!(msg && msg.on)};
     } else {
       return;
     }
@@ -159,6 +170,7 @@ export class StudioStore {
         layout: LAYOUTS.includes(this.layouts[id]) ? this.layouts[id] : DEFAULT_LAYOUT,
         guest: this.guests[id] || null,
         forward: this.forwards[id] || null,
+        onAir: {...this.onAir[id]},
       };
     });
     return out;

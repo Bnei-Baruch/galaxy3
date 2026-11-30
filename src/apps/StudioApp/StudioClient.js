@@ -24,7 +24,7 @@ import mqtt from "../../shared/mqtt";
 import {JanusMqtt} from "../../lib/janus-mqtt";
 import {PublisherPlugin} from "../../lib/publisher-plugin";
 import {SubscriberPlugin} from "../../lib/subscriber-plugin";
-import {LAYOUTS, publishLayout, queryParam, StudioStore} from "./studio";
+import {LAYOUTS, publishLayout, publishOnAir, queryParam, StudioStore} from "./studio";
 import {StudioForwarder} from "./forward";
 import StudioStream from "./StudioStream";
 import {getMedia, listDevices, loadDevice, MicMeter, saveDevice, trackDevice} from "./media";
@@ -288,6 +288,7 @@ class StudioClient extends Component {
   // Leaves the studio room; the camera / mic stay on for the lobby preview.
   leave = () => {
     this.forwarder.set(null);
+    this.announceOnAir(false);
     this.myId = null;
     this.sent = null;
     stopTracks(this.capture);
@@ -364,8 +365,20 @@ class StudioClient extends Component {
   // str/mountpoint changes.
   syncForward = () => {
     const {event, publishing, onAir, slot} = this.state;
-    if (!event || !publishing || !onAir || !this.publisher || !this.myId) return this.forwarder.set(null);
+    const live = !!(event && publishing && onAir && this.publisher && this.myId);
+    this.announceOnAir(live);
+    if (!live) return this.forwarder.set(null);
     this.forwarder.set({plugin: this.publisher, room: String(event.studio.room), feedId: this.myId, slot, event});
+  };
+
+  // Tells the viewers whether our slot is on air, so they hide its tile when it
+  // is not (galaxy/studio/<id>/onair-<slot>). Sent only on a change.
+  announceOnAir = (on) => {
+    const id = this.state.event?.id || this.state.eventId;
+    const key = id + "|" + on;
+    if (!id || key === this.announced) return;
+    this.announced = key;
+    publishOnAir(id, this.state.slot, on);
   };
 
   // ---- Mic / camera / on air ---------------------------------------------------

@@ -32,6 +32,7 @@ StudioQuadOut (VM: Chrome + захват) ────────────�
 | `galaxy/studio/<eventId>/layout` | админка и StudioClient `slot=screen` | `{layout, ts}` |
 | `galaxy/studio/<eventId>/guest` | админка | `{id, display, room, janus, rfid, ts}` или пусто |
 | `galaxy/studio/<eventId>/forward` | VirtualApp гостя (админка очищает при смене гостя) | статус `rtp_forward` гостя: `{id, display, feed, state, error, ts}`, `state` = `starting` / `retrying` / `forwarding` / `failed` / `stopped` |
+| `galaxy/studio/<eventId>/onair-<slot>` | StudioClient этого слота (`host1` / `host2` / `screen`) | `{on, ts}`: слот в эфире (`Go on air` и идёт публикация). Нет сообщения = вне эфира. Зрители прячут и глушат плитку слота вне эфира; без `screen` раскладка у зрителей откатывается на `hosts` |
 
 ```js
 {
@@ -79,7 +80,7 @@ URL: `?event=<id>&slot=host1|host2|screen`. Вход через Keycloak (люб
 - `host1`, `host2`: камера и микрофон. Ведущие видят и слышат друг друга и экран в комнате напрямую, а гостя — через маунтпоинт `guest`.
 - Интерфейс клиента на английском.
 - **Подготовка (лобби):** `host1`/`host2` сразу получают камеру и микрофон, видят превью, выбирают устройства (выбор хранится в localStorage) и видят уровень микрофона. В студийную комнату заходят только по кнопке **Join studio**. `screen` нажимает Join studio, потом Share screen.
-- **Эфир по кнопке:** в комнату заходят OFF AIR, `rtp_forward` своего фида запускается только по **Go on air**, а **Go off air** его останавливает. Ведущие в комнате видят и слышат друг друга независимо от эфира. У зрителей плитка слота вне эфира замирает на последнем кадре.
+- **Эфир по кнопке:** в комнату заходят OFF AIR, `rtp_forward` своего фида запускается только по **Go on air**, а **Go off air** его останавливает. Ведущие в комнате видят и слышат друг друга независимо от эфира. Клиент пишет это состояние в `onair-<slot>`, и у зрителей плитка слота вне эфира пропадает.
 - **Верхняя панель — эфир:** событие, слот, Join studio, ON AIR / OFF AIR, Share screen и раскладка (`screen`).
 - **Нижняя панель — локальные настройки:** камера и микрофон (`host`), уровень микрофона (`media.js`, `MicMeter`), **Mute** / **Camera off**, Rooms quad, Leave studio.
   - Mute и Camera off выключают трек (`track.enabled`): тишина или чёрный кадр уходят и в комнату, и в эфир, уровень микрофона при Mute падает в ноль. Выбор сохраняется после переподключения. У `screen` только Mute (звук экрана).

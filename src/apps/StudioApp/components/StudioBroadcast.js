@@ -7,7 +7,7 @@ import "./StudioBroadcast.scss";
 // tiles, so switching is instant (no new watch, no waiting for a keyframe).
 //
 // Audio rules:
-//   hosts  - always audible, also when hidden in the "screen" layout;
+//   hosts  - audible when on air, also when hidden in the "screen" layout;
 //   screen - audible only when visible (a clip played while hidden is not heard);
 //   guest  - audible when on air, except for the guest themself (no delayed echo).
 class Tile extends Component {
@@ -43,11 +43,16 @@ class Tile extends Component {
   }
 }
 
+// |onAir| = {host1, host2, screen: bool} from the StudioClients: a slot that is
+// off air is hidden (and muted); without the screen the layout falls back to hosts.
 export default class StudioBroadcast extends Component {
   render() {
-    const {streams = {}, layout = "hosts", guest, isGuest} = this.props;
+    const {streams = {}, layout: wanted = "hosts", guest, isGuest, onAir = {}} = this.props;
+    const layout = onAir.screen ? wanted : "hosts";
     const screenOn = layout === "screen" || layout === "screen_hosts";
     const hostsOn = layout !== "screen";
+    const host1On = hostsOn && !!onAir.host1;
+    const host2On = hostsOn && !!onAir.host2;
     const guestOn = !!guest;
 
     return (
@@ -58,8 +63,8 @@ export default class StudioBroadcast extends Component {
       >
         <Tile slot="screen" stream={streams.screen} visible={screenOn} muted={!screenOn} />
         <div className="studio-broadcast__people">
-          <Tile slot="host1" stream={streams.host1} visible={hostsOn} muted={false} />
-          <Tile slot="host2" stream={streams.host2} visible={hostsOn} muted={false} />
+          <Tile slot="host1" stream={streams.host1} visible={host1On} muted={!onAir.host1} />
+          <Tile slot="host2" stream={streams.host2} visible={host2On} muted={!onAir.host2} />
           <Tile
             slot="guest"
             stream={streams.guest}
