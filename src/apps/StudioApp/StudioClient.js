@@ -4,7 +4,8 @@
 // host1/host2 publish camera + mic, screen publishes a shared screen/tab with
 // sound (the "third host", e.g. a prepared clip). All of them are in the studio
 // VideoRoom and see/hear each other directly; the guest comes through the
-// "guest" mountpoint. The backend forwards each publisher to the mountpoint of
+// "guest" mountpoint. The "quad" mountpoint of the event (the rooms) is shown
+// next to the studio, so the hosts see who raised a question. The backend forwards each publisher to the mountpoint of
 // its slot (the slot is in the join display).
 //
 // slot=screen also controls the layout seen by the viewers (buttons + keys 1/2/3).
@@ -23,6 +24,14 @@ import StudioStream from "./StudioStream";
 import "./StudioClient.scss";
 
 const HOST_SLOTS = ["host1", "host2", "screen"];
+const QUAD_KEY = "studio-client-show-quad";
+const loadShowQuad = () => {
+  try {
+    return localStorage.getItem(QUAD_KEY) !== "0";
+  } catch (e) {
+    return true;
+  }
+};
 const LAYOUT_LABELS = {hosts: "1 · Ведущие", screen_hosts: "2 · Экран + ведущие", screen: "3 · Только экран"};
 
 class Video extends Component {
@@ -58,6 +67,8 @@ class StudioClient extends Component {
     localStream: null,
     feeds: {}, // feedId -> {display, stream}
     guestStream: null,
+    quadStream: null,
+    showQuad: loadShowQuad(),
     error: null,
   };
 
@@ -81,7 +92,7 @@ class StudioClient extends Component {
     window.removeEventListener("beforeunload", this.leave);
     this.leave();
     if (this.store) this.store.stop();
-    if (this.guestStream) this.guestStream.stop();
+    if (this.strStream) this.strStream.stop();
   }
 
   init = () => {
@@ -108,14 +119,25 @@ class StudioClient extends Component {
     this.setState({event}, this.syncForward);
     if (!event) return;
     if (!this.janus) this.joinStudio(event);
-    if (!this.guestStream) {
-      this.guestStream = new StudioStream(this.state.user, (slot, stream) => this.setState({guestStream: stream}), [
+    // guest + quad from the str of the event.
+    if (!this.strStream) {
+      this.strStream = new StudioStream(this.state.user, (slot, stream) => this.setState({[slot + "Stream"]: stream}), [
         "guest",
+        "quad",
       ]);
     }
-    if (!prev || prev.studio?.str !== event.studio?.str || prev.mountpoints?.guest !== event.mountpoints?.guest) {
-      this.guestStream.start(event);
+    const mp = (e, s) => e?.mountpoints?.[s];
+    if (!prev || prev.studio?.str !== event.studio?.str || mp(prev, "guest") !== mp(event, "guest") || mp(prev, "quad") !== mp(event, "quad")) {
+      this.strStream.start(event);
     }
+  };
+
+  toggleQuad = () => {
+    const showQuad = !this.state.showQuad;
+    try {
+      localStorage.setItem(QUAD_KEY, showQuad ? "1" : "0");
+    } catch (e) {}
+    this.setState({showQuad});
   };
 
   // ---- Studio VideoRoom ------------------------------------------------------
@@ -345,7 +367,8 @@ class StudioClient extends Component {
   );
 
   render() {
-    const {user, loginChecked, event, slot, joined, publishing, localStream, feeds, guestStream, error} = this.state;
+    const {user, loginChecked, event, slot, joined, publishing, localStream, feeds, guestStream, quadStream, showQuad, error} =
+      this.state;
 
     if (!loginChecked) return null;
     if (!user) {
@@ -373,6 +396,9 @@ class StudioClient extends Component {
           <Label color={event?.active ? "red" : "grey"}>{event?.active ? "В ЭФИРЕ" : "не активно"}</Label>
           <Label>{slot}</Label>
           <Label color={joined ? "green" : "grey"}>{joined ? "в студии" : "не подключено"}</Label>
+          <Button size="small" toggle active={showQuad} onClick={this.toggleQuad}>
+            Квад залов
+          </Button>
           {slot === "screen" && joined && !publishing && (
             <Button size="small" primary onClick={this.startScreen}>
               Поделиться экраном
@@ -394,7 +420,17 @@ class StudioClient extends Component {
           )}
         </Segment>
         {error && <Message negative>{error}</Message>}
-        <div className={`studio-client__grid studio-client__grid--${tiles.length}`}>{tiles}</div>
+        <div className="studio-client__main">
+          <div className={`studio-client__grid studio-client__grid--${tiles.length}`}>{tiles}</div>
+          {showQuad && (
+            <div className="studio-client__quad">
+              <Video stream={quadStream} muted />
+              <Label className="studio-client__label" size="small">
+                {quadStream ? "Квад залов" : "Квад залов: нет потока"}
+              </Label>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
