@@ -32,7 +32,7 @@ const loadShowQuad = () => {
     return true;
   }
 };
-const LAYOUT_LABELS = {hosts: "1 · Ведущие", screen_hosts: "2 · Экран + ведущие", screen: "3 · Только экран"};
+const LAYOUT_LABELS = {hosts: "1 · Hosts", screen_hosts: "2 · Screen + hosts", screen: "3 · Screen only"};
 
 class Video extends Component {
   ref = (el) => {
@@ -69,6 +69,9 @@ class StudioClient extends Component {
     guestStream: null,
     quadStream: null,
     showQuad: loadShowQuad(),
+    micOn: true,
+    camOn: true,
+    onAir: true, // false: still in the studio room (hosts talk), but not forwarded to the broadcast
     error: null,
   };
 
@@ -98,12 +101,12 @@ class StudioClient extends Component {
   init = () => {
     const {user, eventId, slot} = this.state;
     if (!eventId || !HOST_SLOTS.includes(slot)) {
-      this.setState({error: "Нужны параметры ?event=<id>&slot=host1|host2|screen"});
+      this.setState({error: "Missing parameters: ?event=<id>&slot=host1|host2|screen"});
       return;
     }
     mqtt.init(user, (reconnected, error) => {
       if (error) {
-        this.setState({error: "Нет связи с MQTT"});
+        this.setState({error: "No connection to MQTT"});
         return;
       }
       if (reconnected) return;
@@ -149,14 +152,14 @@ class StudioClient extends Component {
     // (events saved earlier may still have it as a number).
     const room = event.studio?.room != null && event.studio.room !== "" ? String(event.studio.room) : null;
     if (!srv || !room) {
-      this.setState({error: "У события не заданы studio.janus / studio.room"});
+      this.setState({error: "The event has no studio.janus / studio.room"});
       return;
     }
     const janus = new JanusMqtt(user, srv, mqtt.clientId);
     janus.onStatus = (s, status) => {
       if (status !== "online") {
         log.warn("[studio-client] janus status:", status);
-        this.setState({error: "Потеряна связь со студией, переподключение..."});
+        this.setState({error: "Lost connection to the studio, reconnecting..."});
         this.leave();
         setTimeout(() => this.state.event && this.joinStudio(this.state.event), 5000);
       }
@@ -170,7 +173,7 @@ class StudioClient extends Component {
         publisher.subTo = this.onPublishers;
         publisher.unsubFrom = this.onLeaving;
         publisher.talkEvent = () => {};
-        publisher.iceFailed = () => this.setState({error: "Проблема с соединением (ICE)"});
+        publisher.iceFailed = () => this.setState({error: "Connection problem (ICE)"});
         this.publisher = publisher;
         return janus.attach(publisher);
       })
@@ -187,7 +190,7 @@ class StudioClient extends Component {
       })
       .catch((err) => {
         log.error("[studio-client] join failed:", err);
-        this.setState({error: "Не удалось войти в студию"});
+        this.setState({error: "Failed to join the studio"});
       });
   };
 
@@ -216,7 +219,7 @@ class StudioClient extends Component {
       .then((stream) => this.publish(stream, stream))
       .catch((err) => {
         log.error("[studio-client] getUserMedia failed:", err);
-        this.setState({error: "Нет доступа к камере или микрофону"});
+        this.setState({error: "No access to the camera or microphone"});
       });
   };
 
@@ -227,7 +230,7 @@ class StudioClient extends Component {
         const v = capture.getVideoTracks()[0];
         const a = capture.getAudioTracks()[0];
         if (!a) {
-          alert('Нет звука: выберите вкладку и отметьте "Поделиться звуком"');
+          alert('No sound: choose a tab and check "Share tab audio"');
         }
         try {
           v.contentHint = "motion";
@@ -251,23 +254,53 @@ class StudioClient extends Component {
 
   publish = (video, audio, preview) => {
     if (!this.publisher) return;
+    this.sent = {video, audio};
+    // Keep mute / camera off across reconnects and screen restarts.
+    this.setTracks("audio", this.state.micOn);
+    this.setTracks("video", this.state.camOn);
     this.publisher
       .publish(video, audio)
       .then(() => this.setState({publishing: true, localStream: preview || video}, this.syncForward))
       .catch((err) => {
         log.error("[studio-client] publish failed:", err);
-        this.setState({error: "Не удалось начать публикацию"});
+        this.setState({error: "Failed to start publishing"});
       });
   };
 
   // Forward while we publish; re-forwards when the event's str/mountpoint changes.
   syncForward = () => {
     const {event, publishing, slot} = this.state;
-    if (!event || !publishing || !this.publisher || !this.myId) return this.forwarder.set(null);
+    if (!event || !publishing || !this.state.onAir || !this.publisher || !this.myId) return this.forwarder.set(null);
     this.forwarder.set({plugin: this.publisher, room: String(event.studio.room), feedId: this.myId, slot, event});
   };
 
+  // ---- Mic / camera / on air ---------------------------------------------------
+  // Mic and camera only disable the tracks (silence / black frames): no
+  // renegotiation, the feed and its forward stay as they are.
+
+  setTracks = (kind, on) => {
+    const s = this.sent && this.sent[kind];
+    (s ? (kind === "audio" ? s.getAudioTracks() : s.getVideoTracks()) : []).forEach((t) => (t.enabled = on));
+  };
+
+  toggleMic = () => {
+    const micOn = !this.state.micOn;
+    this.setTracks("audio", micOn);
+    this.setState({micOn});
+  };
+
+  toggleCam = () => {
+    const camOn = !this.state.camOn;
+    this.setTracks("video", camOn);
+    this.setState({camOn});
+  };
+
+  // Off air: stops the rtp_forward of our feed. We stay in the studio room, so
+  // the hosts still see and hear each other, but nothing goes to the broadcast.
+  toggleOnAir = () => this.setState({onAir: !this.state.onAir}, this.syncForward);
+
   stopCapture = () => {
+    this.sent = null;
     const tracks = [
       ...(this.capture ? this.capture.getTracks() : []),
       ...(this.state.localStream ? this.state.localStream.getTracks() : []),
@@ -308,7 +341,7 @@ class StudioClient extends Component {
       const subscriber = new SubscriberPlugin();
       subscriber.onTrack = this.onTrack;
       subscriber.onUpdate = () => {};
-      subscriber.iceFailed = () => this.setState({error: "Проблема с соединением (ICE)"});
+      subscriber.iceFailed = () => this.setState({error: "Connection problem (ICE)"});
       this.subscriber = subscriber;
       this.janus
         .attach(subscriber)
@@ -369,6 +402,7 @@ class StudioClient extends Component {
   render() {
     const {user, loginChecked, event, slot, joined, publishing, localStream, feeds, guestStream, quadStream, showQuad, error} =
       this.state;
+    const {micOn, camOn, onAir} = this.state;
 
     if (!loginChecked) return null;
     if (!user) {
@@ -385,28 +419,41 @@ class StudioClient extends Component {
     }
 
     const tiles = [];
-    if (localStream) tiles.push(this.renderTile("me", localStream, `Я (${slot})`, true));
+    if (localStream) tiles.push(this.renderTile("me", localStream, `Me (${slot})`, true));
     Object.entries(feeds).forEach(([id, f]) => tiles.push(this.renderTile(id, f.stream, f.display?.display || id, false)));
-    if (event?.guest) tiles.push(this.renderTile("guest", guestStream, `Гость: ${event.guest.display}`, false));
+    if (event?.guest) tiles.push(this.renderTile("guest", guestStream, `Guest: ${event.guest.display}`, false));
 
     return (
       <div className="studio-client">
         <Segment className="studio-client__bar" basic>
-          <b>{event ? event.name : "Событие не найдено"}</b>
-          <Label color={event?.active ? "red" : "grey"}>{event?.active ? "В ЭФИРЕ" : "не активно"}</Label>
+          <b>{event ? event.name : "Event not found"}</b>
+          <Label color={event?.active ? "red" : "grey"}>{event?.active ? "EVENT LIVE" : "event not active"}</Label>
           <Label>{slot}</Label>
-          <Label color={joined ? "green" : "grey"}>{joined ? "в студии" : "не подключено"}</Label>
+          <Label color={joined ? "green" : "grey"}>{joined ? "in studio" : "not connected"}</Label>
+          {publishing && (
+            <Button.Group size="small">
+              <Button icon={micOn ? "microphone" : "microphone slash"} color={micOn ? undefined : "red"} content={micOn ? "Mute" : "Unmute"} onClick={this.toggleMic} disabled={!this.sent?.audio} />
+              {slot !== "screen" && (
+                <Button icon={camOn ? "video camera" : "eye slash"} color={camOn ? undefined : "red"} content={camOn ? "Camera off" : "Camera on"} onClick={this.toggleCam} />
+              )}
+            </Button.Group>
+          )}
+          {publishing && (
+            <Button size="small" color={onAir ? "red" : "grey"} onClick={this.toggleOnAir} title={onAir ? "Stop sending to the broadcast (stay in the studio)" : "Send to the broadcast again"}>
+              {onAir ? "ON AIR · go off air" : "OFF AIR · go on air"}
+            </Button>
+          )}
           <Button size="small" toggle active={showQuad} onClick={this.toggleQuad}>
-            Квад залов
+            Rooms quad
           </Button>
           {slot === "screen" && joined && !publishing && (
             <Button size="small" primary onClick={this.startScreen}>
-              Поделиться экраном
+              Share screen
             </Button>
           )}
           {slot === "screen" && publishing && (
             <Button size="small" negative onClick={this.stopScreen}>
-              Остановить экран
+              Stop screen
             </Button>
           )}
           {slot === "screen" && event && (
@@ -426,7 +473,7 @@ class StudioClient extends Component {
             <div className="studio-client__quad">
               <Video stream={quadStream} muted />
               <Label className="studio-client__label" size="small">
-                {quadStream ? "Квад залов" : "Квад залов: нет потока"}
+                {quadStream ? "Rooms quad" : "Rooms quad: no stream"}
               </Label>
             </div>
           )}
