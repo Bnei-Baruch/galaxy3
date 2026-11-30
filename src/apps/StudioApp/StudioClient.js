@@ -39,6 +39,26 @@ const loadShowQuad = () => {
     return true;
   }
 };
+const SLOT_LABELS = {host1: "Host 1", host2: "Host 2", screen: "Screen"};
+const hasParams = () => !!queryParam("event") && HOST_SLOTS.includes(queryParam("slot"));
+
+// Opens the client for |eventId| / |slot| (keeps any other query params).
+const openSlot = (eventId, slot) => {
+  const q = new URLSearchParams(window.location.search);
+  q.set("event", eventId);
+  q.set("slot", slot);
+  window.location.assign(`${window.location.pathname}?${q.toString()}`);
+};
+
+// Without ?event&slot: the URL with the slot params only.
+const pickerUrl = () => {
+  const q = new URLSearchParams(window.location.search);
+  q.delete("event");
+  q.delete("slot");
+  const rest = q.toString();
+  return window.location.pathname + (rest ? "?" + rest : "");
+};
+
 const LAYOUT_LABELS = {hosts: "1 · Hosts", screen_hosts: "2 · Screen + hosts", screen: "3 · Screen only"};
 
 const stopTracks = (stream) =>
@@ -79,6 +99,11 @@ class StudioClient extends Component {
     loginChecked: false,
     eventId: queryParam("event"),
     slot: queryParam("slot"),
+    // No ?event&slot: choose them from the events in MQTT, then reload with them.
+    picker: !hasParams(),
+    events: {},
+    pickEvent: null,
+    pickSlot: null,
     event: null,
     entered: false, // "Join studio" pressed: we want to be in the studio room
     joined: false,
@@ -129,12 +154,8 @@ class StudioClient extends Component {
   isHost = () => this.state.slot !== "screen";
 
   init = () => {
-    const {user, eventId, slot} = this.state;
-    if (!eventId || !HOST_SLOTS.includes(slot)) {
-      this.setState({error: "Missing parameters: ?event=<id>&slot=host1|host2|screen"});
-      return;
-    }
-    if (this.isHost()) this.startMedia();
+    const {user, picker} = this.state;
+    if (!picker && this.isHost()) this.startMedia();
     mqtt.init(user, (reconnected, error) => {
       if (error) {
         this.setState({error: "No connection to MQTT"});
@@ -142,10 +163,73 @@ class StudioClient extends Component {
       }
       if (reconnected) return;
       mqtt.watch(() => {});
-      this.store = new StudioStore(this.onEvents);
+      this.store = new StudioStore(picker ? this.onPickerEvents : this.onEvents);
       this.store.start();
     });
   };
+
+  // ---- Event / slot picker (no URL params) ------------------------------------
+
+  onPickerEvents = (events) => {
+    const {pickEvent} = this.state;
+    const keep = pickEvent && events[pickEvent];
+    // Preselect the active event (the most recent one if several).
+    const active = Object.values(events)
+      .filter((e) => e.active)
+      .sort((a, b) => (b.ts || 0) - (a.ts || 0))[0];
+    this.setState({events, pickEvent: keep ? pickEvent : active ? active.id : null});
+  };
+
+  renderPicker() {
+    const {events, pickEvent, pickSlot, error} = this.state;
+    const list = Object.values(events).sort(
+      (a, b) => Number(!!b.active) - Number(!!a.active) || String(b.date).localeCompare(String(a.date))
+    );
+    const options = list.map((e) => ({
+      key: e.id,
+      value: e.id,
+      text: `${e.name || e.id}${e.date ? " · " + e.date : ""}`,
+      description: e.active ? "LIVE" : undefined,
+    }));
+    const event = pickEvent ? events[pickEvent] : null;
+    return (
+      <div className="studio-client studio-client--picker">
+        <Segment className="studio-picker">
+          <h3>Studio</h3>
+          {error && <Message negative size="small">{error}</Message>}
+          <div className="studio-picker__field">
+            <label>Event</label>
+            <Dropdown
+              fluid
+              selection
+              placeholder={list.length ? "Choose an event" : "No events yet"}
+              noResultsMessage="No events"
+              options={options}
+              value={pickEvent || ""}
+              onChange={(e, {value}) => this.setState({pickEvent: value})}
+            />
+          </div>
+          <div className="studio-picker__field">
+            <label>Slot</label>
+            <Button.Group fluid>
+              {HOST_SLOTS.map((s) => (
+                <Button key={s} active={pickSlot === s} color={pickSlot === s ? "blue" : undefined} onClick={() => this.setState({pickSlot: s})}>
+                  {SLOT_LABELS[s]}
+                  {event?.onAir?.[s] && <span className="studio-picker__onair"> · on air</span>}
+                </Button>
+              ))}
+            </Button.Group>
+            {event && pickSlot && event.onAir?.[pickSlot] && (
+              <div className="studio-picker__warn">Someone is on air in this slot now.</div>
+            )}
+          </div>
+          <Button primary fluid size="large" disabled={!pickEvent || !pickSlot} onClick={() => openSlot(pickEvent, pickSlot)}>
+            Open
+          </Button>
+        </Segment>
+      </div>
+    );
+  }
 
   onEvents = (events) => {
     const event = events[this.state.eventId] || null;
@@ -524,6 +608,7 @@ class StudioClient extends Component {
           {slot === "screen" && publishing && (
             <Button size="small" basic inverted icon="stop" content="Stop screen" onClick={this.stopScreen} />
           )}
+          {!entered && <Button size="small" basic inverted icon="exchange" content="Change event / slot" as="a" href={pickerUrl()} />}
           {!entered && (
             <Button color="green" icon="sign-in" content="Join studio" disabled={!event || (isHost && !this.state.media)} onClick={this.enterStudio} />
           )}
@@ -608,6 +693,7 @@ class StudioClient extends Component {
       this.state;
 
     if (!loginChecked) return null;
+    if (user && this.state.picker) return this.renderPicker();
     if (!user) {
       return (
         <Container textAlign="center" className="studio-client__login">

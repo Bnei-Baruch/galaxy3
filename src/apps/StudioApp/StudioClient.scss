@@ -184,3 +184,41 @@
     background: #fbbd08;
   }
 }
+
+// Event / slot picker (no ?event&slot in the URL).
+.studio-client--picker {
+  align-items: center;
+  justify-content: center;
+}
+
+.studio-picker.ui.segment {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  padding: 24px;
+  color: rgba(0, 0, 0, 0.87); // .studio-client sets white text for the dark studio
+
+  h3 {
+    margin-bottom: 16px;
+  }
+}
+
+.studio-picker__field {
+  margin-bottom: 16px;
+
+  > label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: bold;
+  }
+}
+
+.studio-picker__onair {
+  color: #db2828;
+  font-size: 0.85em;
+}
+
+.studio-picker__warn {
+  margin-top: 6px;
+  color: #db2828;
+  font-size: 0.9em;
+}
