@@ -113,6 +113,7 @@ class StudioClient extends Component {
     audioId: null,
     videoId: null,
     localStream: null, // what we publish (camera or the screen capture)
+    screen: null, // slot=screen: the chosen screen/tab capture (preview before and after Join)
     feeds: {}, // feedId -> {display, stream}
     guestStream: null,
     quadStream: null,
@@ -147,6 +148,7 @@ class StudioClient extends Component {
     if (navigator.mediaDevices) navigator.mediaDevices.removeEventListener("devicechange", this.refreshDevices);
     this.leave();
     stopTracks(this.state.media);
+    stopTracks(this.capture);
     if (this.store) this.store.stop();
     if (this.strStream) this.strStream.stop();
   }
@@ -362,6 +364,7 @@ class StudioClient extends Component {
         this.setState({joined: true, error: null});
         this.onPublishers(data.publishers || []);
         if (this.isHost()) this.publishCamera();
+        else if (this.capture) this.publishScreen();
       })
       .catch((err) => {
         log.error("[studio-client] join failed:", err);
@@ -369,14 +372,13 @@ class StudioClient extends Component {
       });
   };
 
-  // Leaves the studio room; the camera / mic stay on for the lobby preview.
+  // Leaves the studio room; the camera / mic and the chosen screen stay for the
+  // lobby preview (and are published again on the next join).
   leave = () => {
     this.forwarder.set(null);
     this.announceOnAir(false);
     this.myId = null;
     this.sent = null;
-    stopTracks(this.capture);
-    this.capture = null;
     const janus = this.janus;
     this.janus = null;
     this.publisher = null;
@@ -401,6 +403,8 @@ class StudioClient extends Component {
     this.publish(media, media);
   };
 
+  // Chooses the screen / tab to share. Works before Join (preview) and in the
+  // studio. A new choice while publishing restarts the studio session.
   startScreen = () => {
     navigator.mediaDevices
       .getDisplayMedia({video: {frameRate: 30}, audio: true, systemAudio: "include", preferCurrentTab: false})
@@ -415,16 +419,36 @@ class StudioClient extends Component {
         } catch (e) {
           /* not supported */
         }
-        v.onended = () => this.stopScreen();
+        const old = this.capture;
+        v.onended = () => this.capture === capture && this.stopScreen();
         this.capture = capture;
-        this.publish(new MediaStream([v]), a ? new MediaStream([a]) : null, capture);
+        this.applyEnabled(capture);
+        this.setState({screen: capture});
+        stopTracks(old);
+        if (this.state.publishing) this.restartStudio();
+        else if (this.state.joined) this.publishScreen();
       })
       .catch((err) => log.info("[studio-client] getDisplayMedia cancelled:", err && err.name));
   };
 
-  // Screen publishing restarts the whole studio session: a fresh publisher is
-  // simpler and more reliable than renegotiating tracks on the old one.
+  publishScreen = () => {
+    const capture = this.capture;
+    if (!capture) return;
+    const v = capture.getVideoTracks()[0];
+    const a = capture.getAudioTracks()[0];
+    this.publish(new MediaStream([v]), a ? new MediaStream([a]) : null, capture);
+  };
+
+  // Stops sharing. In the studio this restarts the session: a fresh publisher
+  // is simpler and more reliable than renegotiating tracks on the old one.
   stopScreen = () => {
+    stopTracks(this.capture);
+    this.capture = null;
+    this.setState({screen: null});
+    if (this.state.publishing) this.restartStudio();
+  };
+
+  restartStudio = () => {
     const event = this.state.event;
     this.leave();
     if (event) setTimeout(() => this.state.entered && !this.janus && this.joinStudio(event), 500);
@@ -470,7 +494,7 @@ class StudioClient extends Component {
   // renegotiation, the feed and its forward stay as they are.
 
   setTracks = (kind, on) => {
-    const streams = new Set([this.sent && this.sent[kind], this.state.media].filter(Boolean));
+    const streams = new Set([this.sent && this.sent[kind], this.state.media, this.capture].filter(Boolean));
     streams.forEach((s) => (kind === "audio" ? s.getAudioTracks() : s.getVideoTracks()).forEach((t) => (t.enabled = on)));
   };
 
@@ -602,10 +626,13 @@ class StudioClient extends Component {
               ))}
             </Button.Group>
           )}
-          {slot === "screen" && joined && !publishing && (
+          {slot === "screen" && !this.state.screen && (
             <Button size="small" primary icon="desktop" content="Share screen" onClick={this.startScreen} />
           )}
-          {slot === "screen" && publishing && (
+          {slot === "screen" && this.state.screen && (
+            <Button size="small" basic inverted icon="desktop" content="Change screen" onClick={this.startScreen} />
+          )}
+          {slot === "screen" && this.state.screen && (
             <Button size="small" basic inverted icon="stop" content="Stop screen" onClick={this.stopScreen} />
           )}
           {!entered && <Button size="small" basic inverted icon="exchange" content="Change event / slot" as="a" href={pickerUrl()} />}
@@ -633,8 +660,9 @@ class StudioClient extends Component {
     const isHost = this.isHost();
     const options = (list, kind) =>
       list.map((d, i) => ({key: d.deviceId, value: d.deviceId, text: d.label || `${kind} ${i + 1}`}));
-    const meterStream = isHost ? media : this.sent && this.sent.audio;
-    const canMute = isHost ? !!media : !!(this.sent && this.sent.audio);
+    const {screen} = this.state;
+    const meterStream = isHost ? media : screen;
+    const canMute = isHost ? !!media : !!(screen && screen.getAudioTracks().length);
     return (
       <Segment className="studio-client__bar studio-client__bar--bottom" basic>
         {isHost && (
@@ -689,7 +717,7 @@ class StudioClient extends Component {
   }
 
   render() {
-    const {user, loginChecked, event, slot, entered, media, localStream, feeds, guestStream, quadStream, showQuad, error} =
+    const {user, loginChecked, event, slot, entered, media, feeds, guestStream, quadStream, showQuad, error} =
       this.state;
 
     if (!loginChecked) return null;
@@ -708,9 +736,17 @@ class StudioClient extends Component {
     }
 
     const isHost = this.isHost();
-    const me = isHost ? media : localStream;
+    const me = isHost ? media : this.state.screen;
     const tiles = [];
-    if (me) tiles.push(this.renderTile("me", me, `Me (${slot})`, true, isHost));
+    if (me) tiles.push(this.renderTile("me", me, isHost ? `Me (${slot})` : "My screen", true, isHost));
+    if (!isHost && !me) {
+      tiles.push(
+        <div className="studio-client__tile studio-client__tile--empty" key="me">
+          <Button primary size="huge" icon="desktop" content="Share screen" onClick={this.startScreen} />
+          <div className="studio-client__tile-note">Choose a screen or a browser tab (with "Share tab audio" for sound)</div>
+        </div>
+      );
+    }
     if (entered) {
       Object.entries(feeds).forEach(([id, f]) => tiles.push(this.renderTile(id, f.stream, f.display?.display || id, false)));
       if (event?.guest) tiles.push(this.renderTile("guest", guestStream, `Guest: ${event.guest.display}`, false));
@@ -726,7 +762,7 @@ class StudioClient extends Component {
             <Message info className="studio-client__hint">
               {isHost
                 ? "Check your camera and microphone below, then press Join studio. You join OFF AIR: press Go on air when ready."
-                : "Press Join studio, then Share screen. You join OFF AIR: press Go on air when ready."}
+                : "Choose the screen to share, check the preview, then press Join studio. You join OFF AIR: press Go on air when ready."}
             </Message>
           )}
           <div className={`studio-client__grid studio-client__grid--${tiles.length}`}>{tiles}</div>

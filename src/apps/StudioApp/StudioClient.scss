@@ -124,6 +124,23 @@
     }
   }
 
+  // slot=screen before a screen is chosen: the big Share screen button.
+  &__tile--empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    border: 2px dashed #555;
+  }
+
+  &__tile-note {
+    color: #aaa;
+    font-size: 0.9em;
+    text-align: center;
+    padding: 0 16px;
+  }
+
   &__label.ui.label {
     position: absolute;
     left: 8px;
