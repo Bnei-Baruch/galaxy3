@@ -1,6 +1,6 @@
+// Row: the studio column (top bar, tiles, bottom bar) and the quad at full height.
 .studio-client {
   display: flex;
-  flex-direction: column;
   height: 100vh;
   background: #1b1c1d;
   color: #fff;
@@ -19,21 +19,75 @@
     background: #2b2c2d;
   }
 
-  // Studio tiles on the left, quad of the rooms on the right (stacked on narrow screens).
-  &__main {
+  &__statuses {
     display: flex;
-    flex: 1;
-    min-height: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
 
-    @media (max-width: 900px) {
-      flex-direction: column;
+  // Actions on the right, apart from the statuses.
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    padding-left: 24px;
+  }
+
+  &__air-btn.ui.button {
+    min-width: 140px;
+  }
+
+  &__bar--bottom.ui.segment {
+    border-top: 1px solid #3a3b3c;
+  }
+
+  &__device.ui.selection.dropdown {
+    min-width: 180px;
+    max-width: 260px;
+
+    // Only the selected label is clipped: overflow on the dropdown itself
+    // would also clip its (upward) menu.
+    > .text {
+      display: block;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
+
+    > .menu {
+      min-width: 100%;
+      width: max-content;
+      max-width: 420px;
+    }
+  }
+
+  &__hint.ui.message {
+    margin: 8px 12px 0;
+  }
+
+  video.mirror {
+    transform: scaleX(-1);
+  }
+
+  &__studio {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  @media (max-width: 900px) {
+    flex-direction: column;
   }
 
   &__quad {
     position: relative;
     flex: 0 0 45%;
-    margin: 4px 4px 4px 0;
+    border-left: 1px solid #3a3b3c;
     background: #000;
 
     video {
@@ -44,7 +98,7 @@
 
     @media (max-width: 900px) {
       flex: 1;
-      margin: 0 4px 4px;
+      border-left: none;
     }
   }
 
@@ -74,5 +128,59 @@
     position: absolute;
     left: 8px;
     bottom: 8px;
+  }
+}
+
+.studio-meter {
+  width: 120px;
+  height: 10px;
+  border-radius: 5px;
+  background: #444;
+  overflow: hidden;
+
+  &__bar {
+    width: 0;
+    height: 100%;
+    background: #21ba45;
+    transition: width 60ms linear;
+  }
+}
+
+// Read-only status: text with a colored dot, deliberately not button-like.
+.studio-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #ccc;
+  white-space: nowrap;
+
+  &::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #767676;
+  }
+
+  &--plain::before {
+    display: none;
+  }
+
+  &--red {
+    color: #ff6b6b;
+    font-weight: bold;
+
+    &::before {
+      background: #db2828;
+    }
+  }
+
+  &--green::before {
+    background: #21ba45;
+  }
+
+  &--yellow::before {
+    background: #fbbd08;
   }
 }

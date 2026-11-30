@@ -5,13 +5,19 @@
 // sound (the "third host", e.g. a prepared clip). All of them are in the studio
 // VideoRoom and see/hear each other directly; the guest comes through the
 // "guest" mountpoint. The "quad" mountpoint of the event (the rooms) is shown
-// next to the studio, so the hosts see who raised a question. The backend forwards each publisher to the mountpoint of
-// its slot (the slot is in the join display).
+// next to the studio, so the hosts see who raised a question.
+//
+// Flow: the host first checks the camera / mic (device choice, mic level), then
+// presses "Join studio". In the studio the host is OFF AIR until "Go on air":
+// only then our feed is forwarded to the mountpoint of the slot (forward.js).
+//
+// Top bar: everything about the broadcast (on air, screen, layout).
+// Bottom bar: local settings (devices, mic level, mute, camera, quad, leave).
 //
 // slot=screen also controls the layout seen by the viewers (buttons + keys 1/2/3).
 
 import React, {Component} from "react";
-import {Button, Container, Label, Message, Segment} from "semantic-ui-react";
+import {Button, Container, Dropdown, Label, Message, Segment} from "semantic-ui-react";
 import log from "loglevel";
 import {getUser, kc} from "../../components/UserManager";
 import mqtt from "../../shared/mqtt";
@@ -21,6 +27,7 @@ import {SubscriberPlugin} from "../../lib/subscriber-plugin";
 import {LAYOUTS, publishLayout, queryParam, StudioStore} from "./studio";
 import {StudioForwarder} from "./forward";
 import StudioStream from "./StudioStream";
+import {getMedia, listDevices, loadDevice, MicMeter, saveDevice, trackDevice} from "./media";
 import "./StudioClient.scss";
 
 const HOST_SLOTS = ["host1", "host2", "screen"];
@@ -33,6 +40,17 @@ const loadShowQuad = () => {
   }
 };
 const LAYOUT_LABELS = {hosts: "1 · Hosts", screen_hosts: "2 · Screen + hosts", screen: "3 · Screen only"};
+
+const stopTracks = (stream) =>
+  stream &&
+  stream.getTracks().forEach((t) => {
+    t.onended = null;
+    try {
+      t.stop();
+    } catch (e) {
+      /* already stopped */
+    }
+  });
 
 class Video extends Component {
   ref = (el) => {
@@ -51,7 +69,7 @@ class Video extends Component {
   }
 
   render() {
-    return <video ref={this.ref} autoPlay playsInline />;
+    return <video ref={this.ref} autoPlay playsInline className={this.props.mirror ? "mirror" : undefined} />;
   }
 }
 
@@ -62,22 +80,28 @@ class StudioClient extends Component {
     eventId: queryParam("event"),
     slot: queryParam("slot"),
     event: null,
+    entered: false, // "Join studio" pressed: we want to be in the studio room
     joined: false,
     publishing: false,
-    localStream: null,
+    media: null, // camera + mic of host1/host2 (also the lobby preview)
+    devices: {audio: [], video: []},
+    audioId: null,
+    videoId: null,
+    localStream: null, // what we publish (camera or the screen capture)
     feeds: {}, // feedId -> {display, stream}
     guestStream: null,
     quadStream: null,
     showQuad: loadShowQuad(),
     micOn: true,
     camOn: true,
-    onAir: true, // false: still in the studio room (hosts talk), but not forwarded to the broadcast
+    onAir: false, // forwarded to the broadcast; off by default, "Go on air" turns it on
     error: null,
   };
 
   janus = null;
   publisher = null;
   myId = null;
+  sent = null; // {video, audio} streams given to the publisher
   // TEMPORARY: forwards our own feed to the str mountpoint of our slot (forward.js).
   forwarder = new StudioForwarder();
   subscriber = null;
@@ -88,15 +112,21 @@ class StudioClient extends Component {
     getUser((user) => this.setState({user, loginChecked: true}, () => user && this.init()));
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("beforeunload", this.leave);
+    if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", this.refreshDevices);
   }
 
   componentWillUnmount() {
+    this.unmounted = true;
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("beforeunload", this.leave);
+    if (navigator.mediaDevices) navigator.mediaDevices.removeEventListener("devicechange", this.refreshDevices);
     this.leave();
+    stopTracks(this.state.media);
     if (this.store) this.store.stop();
     if (this.strStream) this.strStream.stop();
   }
+
+  isHost = () => this.state.slot !== "screen";
 
   init = () => {
     const {user, eventId, slot} = this.state;
@@ -104,6 +134,7 @@ class StudioClient extends Component {
       this.setState({error: "Missing parameters: ?event=<id>&slot=host1|host2|screen"});
       return;
     }
+    if (this.isHost()) this.startMedia();
     mqtt.init(user, (reconnected, error) => {
       if (error) {
         this.setState({error: "No connection to MQTT"});
@@ -121,7 +152,7 @@ class StudioClient extends Component {
     const prev = this.state.event;
     this.setState({event}, this.syncForward);
     if (!event) return;
-    if (!this.janus) this.joinStudio(event);
+    if (!this.janus && this.state.entered) this.joinStudio(event);
     // guest + quad from the str of the event.
     if (!this.strStream) {
       this.strStream = new StudioStream(this.state.user, (slot, stream) => this.setState({[slot + "Stream"]: stream}), [
@@ -143,7 +174,67 @@ class StudioClient extends Component {
     this.setState({showQuad});
   };
 
+  // ---- Local camera / mic (host1/host2) -------------------------------------
+
+  startMedia = () => {
+    getMedia({audioId: loadDevice("audio"), videoId: loadDevice("video")})
+      .then((media) => {
+        if (this.unmounted) return stopTracks(media);
+        this.applyEnabled(media);
+        this.setState({media, audioId: trackDevice(media, "audio"), videoId: trackDevice(media, "video"), error: null});
+        this.refreshDevices();
+      })
+      .catch((err) => {
+        log.error("[studio-client] getUserMedia failed:", err);
+        this.setState({error: "No access to the camera or microphone: " + (err && err.name)});
+      });
+  };
+
+  refreshDevices = () =>
+    listDevices()
+      .then((devices) => !this.unmounted && this.setState({devices}))
+      .catch((err) => log.warn("[studio-client] enumerateDevices failed:", err));
+
+  // Switches the camera or the mic. In the studio the new track replaces the old
+  // one in the publisher (same mid): no renegotiation, the forward goes on.
+  changeDevice = (kind, id) => {
+    const {media} = this.state;
+    if (!media || id === this.state[kind + "Id"]) return;
+    getMedia({audio: kind === "audio", video: kind === "video", audioId: id, videoId: id})
+      .then((fresh) => {
+        const track = (kind === "audio" ? fresh.getAudioTracks() : fresh.getVideoTracks())[0];
+        const old = (kind === "audio" ? media.getAudioTracks() : media.getVideoTracks())[0];
+        track.enabled = kind === "audio" ? this.state.micOn : this.state.camOn;
+        const sender = this.publisher?.pc?.getSenders().find((s) => s.track && s.track.kind === kind);
+        return (sender ? sender.replaceTrack(track) : Promise.resolve()).then(() => {
+          const other = kind === "audio" ? media.getVideoTracks() : media.getAudioTracks();
+          const next = new MediaStream(kind === "audio" ? [...other, track] : [track, ...other]);
+          if (old) stopTracks(new MediaStream([old]));
+          if (this.sent) this.sent = {video: next, audio: next};
+          saveDevice(kind, trackDevice(next, kind));
+          this.setState({
+            media: next,
+            [kind + "Id"]: trackDevice(next, kind),
+            localStream: this.state.publishing ? next : this.state.localStream,
+          });
+        });
+      })
+      .catch((err) => {
+        log.error("[studio-client] change device failed:", err);
+        this.setState({error: `Failed to switch the ${kind === "audio" ? "microphone" : "camera"}: ${err && err.name}`});
+      });
+  };
+
   // ---- Studio VideoRoom ------------------------------------------------------
+
+  enterStudio = () => {
+    this.setState({entered: true, error: null}, () => this.state.event && !this.janus && this.joinStudio(this.state.event));
+  };
+
+  leaveStudio = () => {
+    this.setState({entered: false, onAir: false});
+    this.leave();
+  };
 
   joinStudio = (event) => {
     const {user, slot} = this.state;
@@ -161,7 +252,7 @@ class StudioClient extends Component {
         log.warn("[studio-client] janus status:", status);
         this.setState({error: "Lost connection to the studio, reconnecting..."});
         this.leave();
-        setTimeout(() => this.state.event && this.joinStudio(this.state.event), 5000);
+        setTimeout(() => this.state.entered && this.state.event && !this.janus && this.joinStudio(this.state.event), 5000);
       }
     };
     this.janus = janus;
@@ -186,7 +277,7 @@ class StudioClient extends Component {
         this.myId = data.id;
         this.setState({joined: true, error: null});
         this.onPublishers(data.publishers || []);
-        if (slot !== "screen") this.publishCamera();
+        if (this.isHost()) this.publishCamera();
       })
       .catch((err) => {
         log.error("[studio-client] join failed:", err);
@@ -194,10 +285,13 @@ class StudioClient extends Component {
       });
   };
 
+  // Leaves the studio room; the camera / mic stay on for the lobby preview.
   leave = () => {
     this.forwarder.set(null);
     this.myId = null;
-    this.stopCapture();
+    this.sent = null;
+    stopTracks(this.capture);
+    this.capture = null;
     const janus = this.janus;
     this.janus = null;
     this.publisher = null;
@@ -214,13 +308,12 @@ class StudioClient extends Component {
   };
 
   publishCamera = () => {
-    navigator.mediaDevices
-      .getUserMedia({audio: true, video: {width: 1280, height: 720}})
-      .then((stream) => this.publish(stream, stream))
-      .catch((err) => {
-        log.error("[studio-client] getUserMedia failed:", err);
-        this.setState({error: "No access to the camera or microphone"});
-      });
+    const {media} = this.state;
+    if (!media) {
+      this.setState({error: "No camera / microphone to publish"});
+      return;
+    }
+    this.publish(media, media);
   };
 
   startScreen = () => {
@@ -249,7 +342,7 @@ class StudioClient extends Component {
   stopScreen = () => {
     const event = this.state.event;
     this.leave();
-    if (event) setTimeout(() => this.joinStudio(event), 500);
+    if (event) setTimeout(() => this.state.entered && !this.janus && this.joinStudio(event), 500);
   };
 
   publish = (video, audio, preview) => {
@@ -267,10 +360,11 @@ class StudioClient extends Component {
       });
   };
 
-  // Forward while we publish; re-forwards when the event's str/mountpoint changes.
+  // Forward while we publish and are on air; re-forwards when the event's
+  // str/mountpoint changes.
   syncForward = () => {
-    const {event, publishing, slot} = this.state;
-    if (!event || !publishing || !this.state.onAir || !this.publisher || !this.myId) return this.forwarder.set(null);
+    const {event, publishing, onAir, slot} = this.state;
+    if (!event || !publishing || !onAir || !this.publisher || !this.myId) return this.forwarder.set(null);
     this.forwarder.set({plugin: this.publisher, room: String(event.studio.room), feedId: this.myId, slot, event});
   };
 
@@ -279,8 +373,13 @@ class StudioClient extends Component {
   // renegotiation, the feed and its forward stay as they are.
 
   setTracks = (kind, on) => {
-    const s = this.sent && this.sent[kind];
-    (s ? (kind === "audio" ? s.getAudioTracks() : s.getVideoTracks()) : []).forEach((t) => (t.enabled = on));
+    const streams = new Set([this.sent && this.sent[kind], this.state.media].filter(Boolean));
+    streams.forEach((s) => (kind === "audio" ? s.getAudioTracks() : s.getVideoTracks()).forEach((t) => (t.enabled = on)));
+  };
+
+  applyEnabled = (stream) => {
+    stream.getAudioTracks().forEach((t) => (t.enabled = this.state.micOn));
+    stream.getVideoTracks().forEach((t) => (t.enabled = this.state.camOn));
   };
 
   toggleMic = () => {
@@ -295,26 +394,9 @@ class StudioClient extends Component {
     this.setState({camOn});
   };
 
-  // Off air: stops the rtp_forward of our feed. We stay in the studio room, so
-  // the hosts still see and hear each other, but nothing goes to the broadcast.
+  // Off air: no rtp_forward of our feed. We stay in the studio room, so the
+  // hosts still see and hear each other, but nothing goes to the broadcast.
   toggleOnAir = () => this.setState({onAir: !this.state.onAir}, this.syncForward);
-
-  stopCapture = () => {
-    this.sent = null;
-    const tracks = [
-      ...(this.capture ? this.capture.getTracks() : []),
-      ...(this.state.localStream ? this.state.localStream.getTracks() : []),
-    ];
-    tracks.forEach((t) => {
-      t.onended = null;
-      try {
-        t.stop();
-      } catch (e) {
-        /* already stopped */
-      }
-    });
-    this.capture = null;
-  };
 
   // Other publishers of the studio room: the other hosts and the screen.
   onPublishers = (publishers) => {
@@ -390,19 +472,127 @@ class StudioClient extends Component {
 
   // ---- Render -----------------------------------------------------------------
 
-  renderTile = (key, stream, label, muted) => (
+  renderTile = (key, stream, label, muted, mirror) => (
     <div className="studio-client__tile" key={key}>
-      <Video stream={stream} muted={muted} />
+      <Video stream={stream} muted={muted} mirror={mirror} />
       <Label className="studio-client__label" size="small">
         {label}
       </Label>
     </div>
   );
 
+  // Broadcast: statuses (plain text, not clickable) on the left, actions on the right.
+  renderTopBar() {
+    const {event, slot, entered, joined, publishing, onAir} = this.state;
+    const isHost = this.isHost();
+    const status = (color, text) => <span className={`studio-status studio-status--${color}`}>{text}</span>;
+    return (
+      <Segment className="studio-client__bar" basic>
+        <div className="studio-client__statuses">
+          <b>{event ? event.name : "Event not found"}</b>
+          {status(event?.active ? "red" : "grey", event?.active ? "Event live" : "Event not active")}
+          {status("plain", "Slot: " + slot)}
+          {status(!entered ? "grey" : joined ? "green" : "yellow", !entered ? "Not in studio" : joined ? "In studio" : "Connecting...")}
+          {publishing && status(onAir ? "red" : "grey", onAir ? "ON AIR" : "OFF AIR")}
+        </div>
+        <div className="studio-client__actions">
+          {slot === "screen" && event && (
+            <Button.Group size="small">
+              {LAYOUTS.map((l) => (
+                <Button key={l} active={event.layout === l} color={event.layout === l ? "blue" : undefined} onClick={() => this.setLayout(l)}>
+                  {LAYOUT_LABELS[l]}
+                </Button>
+              ))}
+            </Button.Group>
+          )}
+          {slot === "screen" && joined && !publishing && (
+            <Button size="small" primary icon="desktop" content="Share screen" onClick={this.startScreen} />
+          )}
+          {slot === "screen" && publishing && (
+            <Button size="small" basic inverted icon="stop" content="Stop screen" onClick={this.stopScreen} />
+          )}
+          {!entered && (
+            <Button color="green" icon="sign-in" content="Join studio" disabled={!event || (isHost && !this.state.media)} onClick={this.enterStudio} />
+          )}
+          {publishing && (
+            <Button
+              className="studio-client__air-btn"
+              color={onAir ? "grey" : "red"}
+              icon={onAir ? "stop circle" : "circle"}
+              content={onAir ? "Go off air" : "Go on air"}
+              onClick={this.toggleOnAir}
+              title={onAir ? "Stop sending to the broadcast (stay in the studio)" : "Start sending to the broadcast"}
+            />
+          )}
+        </div>
+      </Segment>
+    );
+  }
+
+  // Local: devices, mic level, mute, camera, quad, leave.
+  renderBottomBar() {
+    const {devices, audioId, videoId, media, micOn, camOn, showQuad, entered} = this.state;
+    const isHost = this.isHost();
+    const options = (list, kind) =>
+      list.map((d, i) => ({key: d.deviceId, value: d.deviceId, text: d.label || `${kind} ${i + 1}`}));
+    const meterStream = isHost ? media : this.sent && this.sent.audio;
+    const canMute = isHost ? !!media : !!(this.sent && this.sent.audio);
+    return (
+      <Segment className="studio-client__bar studio-client__bar--bottom" basic>
+        {isHost && (
+          <Dropdown
+            className="studio-client__device"
+            selection
+            upward
+            compact
+            placeholder="Camera"
+            options={options(devices.video, "Camera")}
+            value={videoId || ""}
+            onChange={(e, {value}) => this.changeDevice("video", value)}
+          />
+        )}
+        {isHost && (
+          <Dropdown
+            className="studio-client__device"
+            selection
+            upward
+            compact
+            placeholder="Microphone"
+            options={options(devices.audio, "Microphone")}
+            value={audioId || ""}
+            onChange={(e, {value}) => this.changeDevice("audio", value)}
+          />
+        )}
+        <MicMeter stream={meterStream} />
+        <Button.Group size="small">
+          <Button
+            icon={micOn ? "microphone" : "microphone slash"}
+            color={micOn ? undefined : "red"}
+            content={micOn ? "Mute" : "Unmute"}
+            onClick={this.toggleMic}
+            disabled={!canMute}
+          />
+          {isHost && (
+            <Button
+              icon={camOn ? "video camera" : "eye slash"}
+              color={camOn ? undefined : "red"}
+              content={camOn ? "Camera off" : "Camera on"}
+              onClick={this.toggleCam}
+              disabled={!media}
+            />
+          )}
+        </Button.Group>
+        <Button size="small" toggle active={showQuad} onClick={this.toggleQuad}>
+          Rooms quad
+        </Button>
+        {entered && <Button size="small" basic inverted icon="sign-out" content="Leave studio" onClick={this.leaveStudio} />}
+      </Segment>
+    );
+  }
+
   render() {
-    const {user, loginChecked, event, slot, joined, publishing, localStream, feeds, guestStream, quadStream, showQuad, error} =
+    const {user, loginChecked, event, slot, entered, media, localStream, feeds, guestStream, quadStream, showQuad, error} =
       this.state;
-    const {micOn, camOn, onAir} = this.state;
 
     if (!loginChecked) return null;
     if (!user) {
@@ -418,58 +608,33 @@ class StudioClient extends Component {
       );
     }
 
+    const isHost = this.isHost();
+    const me = isHost ? media : localStream;
     const tiles = [];
-    if (localStream) tiles.push(this.renderTile("me", localStream, `Me (${slot})`, true));
-    Object.entries(feeds).forEach(([id, f]) => tiles.push(this.renderTile(id, f.stream, f.display?.display || id, false)));
-    if (event?.guest) tiles.push(this.renderTile("guest", guestStream, `Guest: ${event.guest.display}`, false));
+    if (me) tiles.push(this.renderTile("me", me, `Me (${slot})`, true, isHost));
+    if (entered) {
+      Object.entries(feeds).forEach(([id, f]) => tiles.push(this.renderTile(id, f.stream, f.display?.display || id, false)));
+      if (event?.guest) tiles.push(this.renderTile("guest", guestStream, `Guest: ${event.guest.display}`, false));
+    }
 
     return (
       <div className="studio-client">
-        <Segment className="studio-client__bar" basic>
-          <b>{event ? event.name : "Event not found"}</b>
-          <Label color={event?.active ? "red" : "grey"}>{event?.active ? "EVENT LIVE" : "event not active"}</Label>
-          <Label>{slot}</Label>
-          <Label color={joined ? "green" : "grey"}>{joined ? "in studio" : "not connected"}</Label>
-          {publishing && (
-            <Button.Group size="small">
-              <Button icon={micOn ? "microphone" : "microphone slash"} color={micOn ? undefined : "red"} content={micOn ? "Mute" : "Unmute"} onClick={this.toggleMic} disabled={!this.sent?.audio} />
-              {slot !== "screen" && (
-                <Button icon={camOn ? "video camera" : "eye slash"} color={camOn ? undefined : "red"} content={camOn ? "Camera off" : "Camera on"} onClick={this.toggleCam} />
-              )}
-            </Button.Group>
+        {/* Studio column: the bars belong to the hosts' window only. */}
+        <div className="studio-client__studio">
+          {this.renderTopBar()}
+          {error && <Message negative>{error}</Message>}
+          {!entered && (
+            <Message info className="studio-client__hint">
+              {isHost
+                ? "Check your camera and microphone below, then press Join studio. You join OFF AIR: press Go on air when ready."
+                : "Press Join studio, then Share screen. You join OFF AIR: press Go on air when ready."}
+            </Message>
           )}
-          {publishing && (
-            <Button size="small" color={onAir ? "red" : "grey"} onClick={this.toggleOnAir} title={onAir ? "Stop sending to the broadcast (stay in the studio)" : "Send to the broadcast again"}>
-              {onAir ? "ON AIR · go off air" : "OFF AIR · go on air"}
-            </Button>
-          )}
-          <Button size="small" toggle active={showQuad} onClick={this.toggleQuad}>
-            Rooms quad
-          </Button>
-          {slot === "screen" && joined && !publishing && (
-            <Button size="small" primary onClick={this.startScreen}>
-              Share screen
-            </Button>
-          )}
-          {slot === "screen" && publishing && (
-            <Button size="small" negative onClick={this.stopScreen}>
-              Stop screen
-            </Button>
-          )}
-          {slot === "screen" && event && (
-            <Button.Group size="small">
-              {LAYOUTS.map((l) => (
-                <Button key={l} active={event.layout === l} color={event.layout === l ? "blue" : undefined} onClick={() => this.setLayout(l)}>
-                  {LAYOUT_LABELS[l]}
-                </Button>
-              ))}
-            </Button.Group>
-          )}
-        </Segment>
-        {error && <Message negative>{error}</Message>}
-        <div className="studio-client__main">
           <div className={`studio-client__grid studio-client__grid--${tiles.length}`}>{tiles}</div>
-          {showQuad && (
+          {this.renderBottomBar()}
+        </div>
+        {/* Quad of the rooms: full height, no bars. */}
+        {showQuad && (
             <div className="studio-client__quad">
               <Video stream={quadStream} muted />
               <Label className="studio-client__label" size="small">
@@ -477,7 +642,6 @@ class StudioClient extends Component {
               </Label>
             </div>
           )}
-        </div>
       </div>
     );
   }
