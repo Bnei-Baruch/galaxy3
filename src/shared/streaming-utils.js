@@ -77,13 +77,28 @@ class JanusStream {
     this.trlBoostElement.playinline = true;
 
     this.showOn = null;
+    // Studio mode (apps/StudioApp): while the room is in an active studio event
+    // the main broadcast stays off, even if an init is still in flight.
+    this.suspended = false;
   }
+
+  // Suspend also closes the str session: otherwise the str chosen by strdb
+  // stays connected (idle) for the whole event. initStreaming() opens a new one.
+  suspend = (on) => {
+    this.suspended = on;
+    if (on) {
+      this.toggle("shidur");
+      this.toggle("quad");
+      this.destroy();
+    }
+  };
 
   setUser = (user) => {
     this.user = user;
   };
 
   initStreaming = (srv) => {
+    if (this.suspended) return;
     this.clean();
     this.reconnectAttempts = 0;
     this.initStrServer(srv, () => {
@@ -200,9 +215,17 @@ class JanusStream {
   };
 
   initJanus = (str, cb) => {
+    // An initStreaming()/reconnect started before suspend() may land here later
+    // (e.g. after the strdb request): don't connect while suspended.
+    if (this.suspended) {
+      log.info("[shidur] suspended (studio mode), skip str session:", str);
+      return;
+    }
     let janus = new JanusMqtt(this.user, str, mqtt.clientId);
+    this._strSession = janus;
 
     janus.onStatus = (srv, status) => {
+      if (this._strSession !== janus) return; // a session closed by suspend()/destroy()
       if (status !== "online") {
         this.reconnectAttempts++;
         log.warn("[shidur] janus status: " + status + ", reconnect attempt: " + this.reconnectAttempts + "/30");
@@ -245,6 +268,16 @@ class JanusStream {
 
     janus.init().then((data) => {
       log.debug("[shidur] init: ", data);
+      if (this.suspended || this._strSession !== janus) {
+        log.info("[shidur] suspended during init, close str session:", str);
+        try {
+          const p = janus.destroy();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (e) {
+          /* already gone */
+        }
+        return;
+      }
       this.janus = janus;
       if (typeof cb === "function") cb();
     }).catch((err) => log.debug("[shidur] janus init failed (will be retried via onStatus):", err && err.message));
@@ -267,6 +300,7 @@ class JanusStream {
   };
 
   initVideoStream = () => {
+    if (this.suspended) return;
     if (this.videos === NO_VIDEO_OPTION_VALUE) return;
     this.videoJanusStream = new StreamingPlugin(this.config?.iceServers);
     this.videoJanusStream.onStatus = () => {
@@ -275,6 +309,7 @@ class JanusStream {
     this.janus.attach(this.videoJanusStream).then((data) => {
       log.debug("[shidur] attach video", data);
       this.videoJanusStream.watch(this.videos).then((stream) => {
+        if (this.suspended) return this.toggle("shidur");
         this.videoMediaStream = stream;
         this.attachVideoStream_(this.videoElement, /* reattach= */ false);
         this._markRecovered("video");
@@ -283,6 +318,7 @@ class JanusStream {
   };
 
   initAudioStream = () => {
+    if (this.suspended) return;
     this.audioJanusStream = new StreamingPlugin(this.config?.iceServers);
     this.audioJanusStream.onStatus = () => {
       this._handleStreamReconnect("audio", () => this.initAudioStream());
@@ -290,6 +326,7 @@ class JanusStream {
     this.janus.attach(this.audioJanusStream).then((data) => {
       log.debug("[shidur] attach audio", data);
       this.audioJanusStream.watch(this.audios).then((stream) => {
+        if (this.suspended) return this.toggle("shidur");
         this.audioMediaStream = stream;
         this.attachAudioStream_(this.audioElement, /* reattach= */ false);
         this._markRecovered("audio");
@@ -298,6 +335,7 @@ class JanusStream {
   };
 
   initTranslationStream = (streamId) => {
+    if (this.suspended) return;
     this.trlAudioJanusStream = new StreamingPlugin(this.config?.iceServers);
     this.trlAudioJanusStream.onStatus = () => {
       this._handleStreamReconnect("translation", () => this.initTranslationStream(streamId));
@@ -305,6 +343,7 @@ class JanusStream {
     this.janus.attach(this.trlAudioJanusStream).then((data) => {
       log.debug("[shidur] attach translation", data);
       this.trlAudioJanusStream.watch(streamId).then((stream) => {
+        if (this.suspended) return this.toggle("shidur");
         this.trlAudioMediaStream = stream;
         this.attachTrlAudioStream_(this.trlAudioElement, /* reattach= */ false);
         this.trlBoostMediaStream = this._boostTrlGain(stream);
@@ -492,6 +531,7 @@ class JanusStream {
   };
 
   destroy() {
+    this._strSession = null;
     this.clean();
     if (this.janus) {
       try {
