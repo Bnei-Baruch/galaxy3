@@ -4,7 +4,7 @@ import {kc} from "../../components/UserManager";
 import RoomManager from "./components/RoomManager";
 import LoginPage from "../../components/LoginPage";
 import AdminRootMqtt from "./AdminRootMqtt";
-import MonitorApp from "./components/MonitorApp";
+import UsersTab from "./components/UsersTab";
 import logo from "./KL_Tree_128.png";
 import mqtt from "../../shared/mqtt";
 import version from './Version.js';
@@ -41,11 +41,13 @@ class AdminApp extends Component {
 
     let gxy_admin = !!role;
     let gxy_monitor = gxy_admin || kc.hasRealmRole("gxy_support");
+    // gxydb /users accepts only gxy_* roles it knows (root/admin/viewer...), not gxy_notify/gxy_support.
+    let gxy_users = role === "root" || role === "admin" || role === "viewer";
     let gxy_rooms = kc.hasRealmRole("gxy_root");
     let gxy_notify = kc.hasRealmRole("gxy_notify");
 
     if (gxy_monitor) {
-      this.setState({user, gxy_admin, gxy_monitor, gxy_rooms, gxy_notify}, () => {
+      this.setState({user, gxy_admin, gxy_users, gxy_rooms, gxy_notify}, () => {
         this.initMQTT(user);
         this.initApps();
       });
@@ -65,7 +67,7 @@ class AdminApp extends Component {
   };
 
   initApps = () => {
-    const {user, gxy_admin, gxy_monitor, gxy_rooms, gxy_notify} = this.state;
+    const {user, gxy_admin, gxy_users, gxy_rooms, gxy_notify} = this.state;
 
     const loading = <Tab.Pane loading />;
 
@@ -88,9 +90,9 @@ class AdminApp extends Component {
         <AdminRootMqtt user={user} />
       </Suspense>
     );
-    let monitor = (
+    let users = (
       <Suspense fallback={loading}>
-        <MonitorApp user={user} />
+        <UsersTab user={user} />
       </Suspense>
     );
     let room = (
@@ -114,8 +116,8 @@ class AdminApp extends Component {
         render: () => <Tab.Pane attached={false}>{admin}</Tab.Pane>,
       },
       {
-        menuItem: {key: "monitor", icon: "eye", content: "Monitor", disabled: !gxy_monitor},
-        render: () => <Tab.Pane attached={false}>{monitor}</Tab.Pane>,
+        menuItem: {key: "users", icon: "users", content: "Users", disabled: !gxy_users},
+        render: () => <Tab.Pane attached={false}>{users}</Tab.Pane>,
       },
       {
         menuItem: {key: "aricha", icon: "edit", content: "Rooms", disabled: !gxy_rooms},
